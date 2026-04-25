@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GSW CMS — Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --white: #ffffff;
+    --surface: #f8f8f7;
+    --surface-2: #f2f1ef;
+    --border: rgba(0,0,0,0.07);
+    --border-strong: rgba(0,0,0,0.12);
+    --text-primary: #1a1916;
+    --text-secondary: #6b6a67;
+    --text-tertiary: #a8a7a4;
+    --accent: #1a1916;
+    --green: #16a34a;
+    --red: #dc2626;
+    --shadow-sm: 0 1px 3px rgba(0,0,0,0.04);
+    --shadow-md: 0 4px 30px rgba(0,0,0,0.05), 0 1px 4px rgba(0,0,0,0.04);
+    --shadow-lg: 0 12px 48px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.04);
+    --radius: 16px;
+    --radius-sm: 10px;
+    --font: 'DM Sans', sans-serif;
+    --mono: 'DM Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font);
+    background: var(--surface);
+    color: var(--text-primary);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    display: grid;
+    grid-template-columns: 240px 1fr;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--white);
+    border-right: 1px solid var(--border);
+    padding: 32px 20px;
+    position: sticky; top: 0; height: 100vh;
+    display: flex; flex-direction: column;
+  }
+
+  .logo { display: flex; align-items: center; gap: 10px; margin-bottom: 40px; }
+  .logo-mark {
+    width: 34px; height: 34px; background: #1a1916;
+    border-radius: 9px; display: grid; place-items: center; flex-shrink: 0;
+    font-size: 0.65rem; font-weight: 700; color: #f97316;
+    letter-spacing: 0.05em; font-family: var(--font);
+  }
+  .logo-mark svg { width: 18px; height: 18px; }
+  .logo-name { font-size: 0.875rem; font-weight: 600; letter-spacing: -0.01em; }
+  .logo-sub { font-size: 0.68rem; color: var(--text-tertiary); margin-top: 1px; }
+
+  .nav-label {
+    font-size: 0.62rem; font-weight: 500; letter-spacing: 0.09em;
+    text-transform: uppercase; color: var(--text-tertiary);
+    padding: 0 8px; margin-bottom: 6px;
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: var(--radius-sm);
+    font-size: 0.85rem; font-weight: 450; color: var(--text-secondary);
+    cursor: pointer; text-decoration: none; margin-bottom: 2px;
+    transition: all 0.15s;
+  }
+  .nav-item:hover { background: var(--surface); color: var(--text-primary); }
+  .nav-item.active { background: var(--surface-2); color: var(--text-primary); font-weight: 500; }
+  .nav-item svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+  .sidebar-footer { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--border); }
+  .status-pill {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 12px; background: var(--surface);
+    border-radius: var(--radius-sm); border: 1px solid var(--border);
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green); flex-shrink: 0;
+    animation: pulse 2s ease infinite;
+  }
+  @keyframes pulse {
+    0%   { box-shadow: 0 0 0 0 rgba(22,163,74,0.4); }
+    70%  { box-shadow: 0 0 0 6px rgba(22,163,74,0); }
+    100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); }
+  }
+  .status-text { font-size: 0.75rem; font-weight: 500; color: var(--text-secondary); }
+  .status-text span { font-family: var(--mono); font-size: 0.65rem; color: var(--text-tertiary); display: block; }
+
+  /* ── Main ── */
+  .main { padding: 48px; overflow-y: auto; }
+
+  .page-header { margin-bottom: 36px; }
+  .page-header h1 { font-size: 1.7rem; font-weight: 600; letter-spacing: -0.03em; margin-bottom: 5px; }
+  .page-header p { color: var(--text-secondary); font-size: 0.875rem; }
+
+  /* Stats */
+  .stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 14px; margin-bottom: 36px; }
+  .stat {
+    background: var(--white); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow-sm);
+  }
+  .stat .lbl { font-size: 0.68rem; font-weight: 500; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 8px; }
+  .stat .val { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.03em; }
+  .stat .sub { font-size: 0.72rem; color: var(--text-tertiary); margin-top: 3px; }
+
+  /* Section */
+  .section { margin-bottom: 36px; }
+  .section-head {
+    font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--text-secondary);
+    margin-bottom: 14px; display: flex; align-items: center; gap: 10px;
+  }
+  .section-head::after { content:''; flex:1; height:1px; background: var(--border); }
+
+  /* Upload */
+  .upload-zone {
+    border: 1.5px dashed var(--border-strong); border-radius: var(--radius);
+    padding: 44px; text-align: center; cursor: pointer;
+    background: var(--white); position: relative; transition: all 0.2s;
+  }
+  .upload-zone:hover, .upload-zone.over {
+    border-color: var(--accent); background: var(--surface);
+    transform: translateY(-1px); box-shadow: var(--shadow-md);
+  }
+  .upload-zone input {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+  .upload-icon {
+    width: 48px; height: 48px; background: var(--surface-2); border-radius: 12px;
+    display: grid; place-items: center; margin: 0 auto 14px;
+  }
+  .upload-icon svg { width: 22px; height: 22px; color: var(--text-secondary); }
+  .upload-title { font-size: 0.95rem; font-weight: 500; margin-bottom: 6px; }
+  .upload-hint { font-size: 0.78rem; color: var(--text-tertiary); line-height: 1.6; }
+  .upload-hint b { color: var(--text-secondary); font-weight: 500; }
+
+  .prog-wrap { display: none; margin-top: 18px; }
+  .prog-wrap.show { display: block; }
+  .prog-bar-bg { height: 3px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+  .prog-bar { height: 100%; background: var(--accent); border-radius: 99px; width: 0; transition: width 0.3s; }
+  .prog-lbl { font-size: 0.72rem; color: var(--text-tertiary); margin-top: 7px; font-family: var(--mono); }
+
+  /* Grid */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px,1fr)); gap: 16px; }
+
+  .card {
+    background: var(--white); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow-sm);
+    overflow: hidden; cursor: grab; transition: all 0.2s;
+  }
+  .card:hover { box-shadow: var(--shadow-lg); transform: translateY(-2px); border-color: var(--border-strong); }
+  .card.sortable-chosen { opacity: 0.4; }
+  .card.sortable-ghost { opacity: 0.15; }
+
+  .thumb {
+    aspect-ratio: 16/9; background: var(--surface-2);
+    position: relative; overflow: hidden;
+  }
+  .thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .badge {
+    position: absolute; top: 8px; left: 8px;
+    background: rgba(0,0,0,0.55); backdrop-filter: blur(8px);
+    color: #fff; font-size: 0.58rem; font-weight: 500;
+    letter-spacing: 0.07em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 5px; font-family: var(--mono);
+  }
+  .live-dot {
+    position: absolute; top: 8px; right: 8px;
+    width: 8px; height: 8px; border-radius: 50%; background: var(--green);
+    animation: pulse 2s ease infinite;
+  }
+
+  .card-info { padding: 11px 14px 6px; }
+  .card-name { font-size: 0.75rem; font-weight: 500; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+  .card-meta { font-size: 0.68rem; color: var(--text-tertiary); }
+
+  .card-actions { padding: 8px 14px 12px; display: flex; align-items: center; }
+  .handle { color: var(--text-tertiary); padding: 4px; border-radius: 6px; display: flex; cursor: grab; transition: all 0.15s; }
+  .handle:hover { color: var(--text-secondary); background: var(--surface); }
+  .handle svg { width: 14px; height: 14px; }
+  .btn-del {
+    margin-left: auto; background: none; border: 1px solid var(--border);
+    color: var(--text-tertiary); font-size: 0.7rem; font-weight: 500;
+    padding: 4px 10px; border-radius: 7px; cursor: pointer;
+    font-family: var(--font); display: flex; align-items: center; gap: 4px;
+    transition: all 0.15s;
+  }
+  .btn-del:hover { background: #fef2f2; border-color: #fca5a5; color: var(--red); }
+  .btn-del svg { width: 11px; height: 11px; }
+
+  /* Empty */
+  .empty { grid-column: 1/-1; text-align: center; padding: 80px 40px; color: var(--text-tertiary); }
+  .empty svg { width: 44px; height: 44px; margin: 0 auto 14px; opacity: 0.25; }
+  .empty p { font-size: 0.875rem; }
+
+  /* Toast */
+  #toasts { position: fixed; bottom: 28px; right: 28px; z-index: 999; display: flex; flex-direction: column; gap: 8px; }
+  .toast {
+    background: var(--text-primary); color: #fff;
+    padding: 11px 16px; border-radius: var(--radius-sm);
+    font-size: 0.78rem; font-weight: 450; box-shadow: var(--shadow-lg);
+    animation: tin 0.2s ease;
+  }
+  .toast.ok { background: var(--green); }
+  .toast.err { background: var(--red); }
+  @keyframes tin { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="logo">
+    <div class="logo-mark">GSW</div>
+    <div>
+      <div class="logo-name">GSW CMS</div>
+      <div class="logo-sub">Digital Signage</div>
+    </div>
+  </div>
+
+  <div class="nav-label">Manage</div>
+  <a href="/admin" class="nav-item active">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+    Assets
+  </a>
+  <a href="/display" target="_blank" class="nav-item">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1" y="3" width="14" height="10" rx="1.5"/><path d="M5.5 13.5h5M8 13v.5" stroke-linecap="round"/></svg>
+    Preview Display
+  </a>
+  <a href="/startup" target="_blank" class="nav-item">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3.5l2 1.5" stroke-linecap="round"/></svg>
+    Startup Screen
+  </a>
+
+  <div class="sidebar-footer">
+    <div class="status-pill">
+      <div class="dot" id="dot"></div>
+      <div class="status-text">
+        Server Online
+        <span>port 5001</span>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="page-header">
+    <h1>Asset Library</h1>
+    <p>Upload media, drag to reorder. Changes apply to the display instantly.</p>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="lbl">Total Assets</div>
+      <div class="val" id="statTotal">{{ playlist | length }}</div>
+      <div class="sub">In playlist</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">Images</div>
+      <div class="val" id="statImages">{{ image_count }}</div>
+      <div class="sub">PNG &amp; JPG</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">Videos</div>
+      <div class="val" id="statVideos">{{ video_count }}</div>
+      <div class="sub">MP4 &amp; MOV</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">Upload</div>
+    <div class="upload-zone" id="zone">
+      <input type="file" id="fileInput" multiple accept=".mp4,.mov,.png,.jpg,.jpeg">
+      <div class="upload-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <path d="M12 15V7m0 0-3 3m3-3 3 3"/><path d="M3 16.5A4.5 4.5 0 0 1 7.5 12a5 5 0 0 1 9.5-1.5A3.5 3.5 0 0 1 21 14"/>
+        </svg>
+      </div>
+      <div class="upload-title">Drop files here or click to browse</div>
+      <div class="upload-hint">
+        <b>MP4, MOV</b> — plays full duration with audio &nbsp;·&nbsp; <b>PNG, JPG</b> — shows for 10 seconds
+      </div>
+      <div class="prog-wrap" id="prog">
+        <div class="prog-bar-bg"><div class="prog-bar" id="bar"></div></div>
+        <div class="prog-lbl" id="barLbl">Uploading...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">Playlist — drag to reorder</div>
+    <div class="grid" id="grid">
+      {% if not playlist %}
+      <div class="empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18"/></svg>
+        <p>No assets yet — upload some files above to get started.</p>
+      </div>
+      {% endif %}
+      {% for a in playlist %}
+      <div class="card" data-id="{{ a.id }}" data-type="{{ a.type }}">
+        <div class="thumb">
+          {% if a.type == 'image' %}
+          <img src="/static/uploads/{{ a.filename }}" alt="{{ a.filename }}" loading="lazy">
+          {% else %}
+          <video src="/static/uploads/{{ a.filename }}" muted preload="metadata"></video>
+          {% endif %}
+          <div class="badge">{{ a.type }}</div>
+          <div class="live-dot"></div>
+        </div>
+        <div class="card-info">
+          <div class="card-name">{{ a.filename }}</div>
+          <div class="card-meta">{% if a.type == 'video' %}Video · audio on{% else %}Image · 10s{% endif %}</div>
+        </div>
+        <div class="card-actions">
+          <div class="handle">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h10M3 8h10M3 11h10"/></svg>
+          </div>
+          <button class="btn-del" onclick="del('{{ a.id }}', this)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4h10M6 4V3h4v1M5 4l.5 9h5L11 4"/></svg>
+            Delete
+          </button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</main>
+
+<div id="toasts"></div>
+
+<script>
+// Sortable
+const grid = document.getElementById('grid');
+Sortable.create(grid, {
+  animation: 200,
+  ghostClass: 'sortable-ghost',
+  chosenClass: 'sortable-chosen',
+  handle: '.handle',
+  onEnd: async () => {
+    const ids = [...grid.querySelectorAll('.card')].map(c => c.dataset.id);
+    await fetch('/api/playlist/reorder', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({order: ids})
+    });
+    toast('Order saved', 'ok');
+  }
+});
+
+// Delete
+async function del(id, btn) {
+  if (!confirm('Remove this asset?')) return;
+  const card = btn.closest('.card');
+  card.style.transition = 'all 0.3s';
+  card.style.opacity = '0';
+  card.style.transform = 'scale(0.95)';
+  await fetch('/api/delete/' + id, {method: 'DELETE'});
+  setTimeout(() => { card.remove(); updateStats(); }, 300);
+  toast('Deleted', 'ok');
+}
+
+// Upload
+const zone = document.getElementById('zone');
+const fi = document.getElementById('fileInput');
+const prog = document.getElementById('prog');
+const bar = document.getElementById('bar');
+const barLbl = document.getElementById('barLbl');
+
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('over'); upload(e.dataTransfer.files); });
+fi.addEventListener('change', () => upload(fi.files));
+
+async function upload(files) {
+  if (!files.length) return;
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+  prog.classList.add('show');
+  bar.style.width = '25%';
+  barLbl.textContent = `Uploading ${files.length} file(s)...`;
+  try {
+    await fetch('/api/upload', {method:'POST', body: fd});
+    bar.style.width = '100%';
+    barLbl.textContent = 'Done! Reloading...';
+    setTimeout(() => location.reload(), 500);
+  } catch {
+    toast('Upload failed', 'err');
+    prog.classList.remove('show');
+  }
+}
+
+// Stats
+function updateStats() {
+  const cards = [...grid.querySelectorAll('.card')];
+  document.getElementById('statTotal').textContent = cards.length;
+  document.getElementById('statImages').textContent = cards.filter(c => c.dataset.type === 'image').length;
+  document.getElementById('statVideos').textContent = cards.filter(c => c.dataset.type === 'video').length;
+}
+
+// Toast
+function toast(msg, type='') {
+  const t = document.createElement('div');
+  t.className = 'toast ' + type;
+  t.textContent = msg;
+  document.getElementById('toasts').appendChild(t);
+  setTimeout(() => t.remove(), 2500);
+}
+</script>
+</body>
+</html>

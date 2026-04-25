@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GSW — Starting</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,200;9..40,300;9..40,400;9..40,600&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #ffffff;
+    display: grid;
+    place-items: center;
+    font-family: 'DM Sans', sans-serif;
+    overflow: hidden;
+    cursor: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 120px;
+    animation: rise 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(40px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .logo-area { text-align: center; }
+
+  .logo-box {
+    width: 560px;
+    height: 434px;
+    background: #ffffff;
+    border-radius: 48px;
+    display: grid;
+    place-items: center;
+    margin: 0 auto 72px;
+    padding: 60px;
+    border: 1px solid rgba(0,0,0,0.06);
+    box-shadow:
+      0 4px 6px rgba(0,0,0,0.02),
+      0 20px 60px rgba(0,0,0,0.06),
+      0 80px 160px rgba(0,0,0,0.05);
+  }
+
+  .logo-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .brand {
+    font-size: 5.25rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: #1a1916;
+    line-height: 1;
+    margin-bottom: 18px;
+  }
+
+  .tagline {
+    font-size: 1.75rem;
+    font-weight: 300;
+    color: #b0afa9;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .timer-area {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 32px;
+  }
+
+  .ring-wrap {
+    position: relative;
+    width: 200px;
+    height: 200px;
+    display: grid;
+    place-items: center;
+  }
+
+  .ring-svg {
+    position: absolute;
+    top: 0; left: 0;
+    width: 200px; height: 200px;
+    transform: rotate(-90deg);
+  }
+
+  .ring-track { fill: none; stroke: #f0efed; stroke-width: 4; }
+
+  /* Circumference = 2 x pi x 88 = 552.9 */
+  .ring-fill {
+    fill: none;
+    stroke: #f97316;
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-dasharray: 552.9;
+    stroke-dashoffset: 0;
+  }
+  .ring-fill.go {
+    stroke-dashoffset: 552.9;
+    transition: stroke-dashoffset 20s linear;
+  }
+
+  .num {
+    font-size: 3.5rem;
+    font-weight: 300;
+    color: #1a1916;
+    letter-spacing: -0.04em;
+    font-feature-settings: 'tnum';
+    position: relative;
+    z-index: 1;
+    line-height: 1;
+  }
+
+  .lbl {
+    font-size: 1.1rem;
+    font-weight: 400;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #c8c7c4;
+  }
+
+  body.out { animation: fade 0.9s ease forwards; }
+  @keyframes fade { to { opacity: 0; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="logo-area">
+    <div class="logo-box">
+      <img src="/static/logo.png" alt="Golden Stone Works">
+    </div>
+    <div class="brand">Golden Stone Works</div>
+    <div class="tagline">Crafting Memories</div>
+  </div>
+
+  <div class="timer-area">
+    <div class="ring-wrap">
+      <svg class="ring-svg" viewBox="0 0 200 200">
+        <circle class="ring-track" cx="100" cy="100" r="88"/>
+        <circle class="ring-fill" id="ring" cx="100" cy="100" r="88"/>
+      </svg>
+      <span class="num" id="num">20</span>
+    </div>
+    <div class="lbl">Starting display</div>
+  </div>
+</div>
+
+<script>
+  const TOTAL = 20;
+  let t = TOTAL;
+  const numEl = document.getElementById('num');
+  const ring  = document.getElementById('ring');
+
+  requestAnimationFrame(() => requestAnimationFrame(() => ring.classList.add('go')));
+
+  const iv = setInterval(() => {
+    t--;
+    numEl.textContent = t;
+    if (t <= 0) {
+      clearInterval(iv);
+      document.body.classList.add('out');
+      setTimeout(() => { window.location.href = '/display'; }, 900);
+    }
+  }, 1000);
+</script>
+</body>
+</html>

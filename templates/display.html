@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Display</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #000; overflow: hidden; cursor: none; }
+
+  .layer {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #000;
+    opacity: 0;
+    transition: opacity 0.25s linear;
+    z-index: 1;
+  }
+  .layer.active { opacity: 1; z-index: 2; }
+  .layer.out    { opacity: 0; z-index: 1; }
+
+  .layer img, .layer video {
+    width: 100%; height: 100%; object-fit: contain; display: block;
+  }
+
+  #prog {
+    position: fixed; bottom: 0; left: 0; height: 2px;
+    background: rgba(255,255,255,0.3); z-index: 99;
+    width: 0; transition: width linear;
+  }
+
+  .no-media {
+    color: #555; font-family: sans-serif; font-size: 1rem;
+    position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 40px;
+  }
+</style>
+</head>
+<body>
+
+<div class="layer" id="A"></div>
+<div class="layer" id="B"></div>
+<div id="prog"></div>
+
+<script>
+  const playlist = {{ playlist | tojson }};
+  const layers = [document.getElementById('A'), document.getElementById('B')];
+  const progBar = document.getElementById('prog');
+
+  const IMAGE_MS = 10000;
+  const VIDEO_LOAD_TIMEOUT_MS = 8000;
+
+  let idx = 0;
+  let active = 0;
+  let advanceTimer = null;
+  let advancing = false;
+
+  if (!playlist.length) {
+    document.body.innerHTML = '<div class="no-media">No assets in playlist.<br>Upload media via the admin panel at port 5001.</div>';
+  } else {
+    load(0);
+  }
+
+  function load(i) {
+    advancing = false;
+    const asset = playlist[i];
+    const next = active === 0 ? 1 : 0;
+    const layer = layers[next];
+
+    layer.innerHTML = '';
+
+    if (asset.type === 'video') {
+      const v = document.createElement('video');
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      v.muted = false;
+      v.volume = 1.0;
+      v.autoplay = true;
+      v.preload = 'metadata';
+
+      let done = false;
+      const settle = (fn) => {
+        if (done) return;
+        done = true;
+        fn();
+      };
+
+      layer.appendChild(v);
+
+      const timeout = setTimeout(() => {
+        console.warn('Video timed out, skipping:', asset.filename);
+        settle(() => advance());
+      }, VIDEO_LOAD_TIMEOUT_MS);
+
+      v.addEventListener('canplay', () => {
+        settle(() => swap(next));
+      }, { once: true });
+
+      v.addEventListener('ended', () => {
+        clearTimeout(timeout);
+        advance();
+      }, { once: true });
+
+      v.addEventListener('error', () => {
+        console.warn('Video error, skipping:', asset.filename);
+        clearTimeout(timeout);
+        settle(() => advance());
+      }, { once: true });
+
+      v.addEventListener('loadedmetadata', () => {
+        if (v.duration && isFinite(v.duration)) {
+          startProg(v.duration * 1000);
+        }
+      }, { once: true });
+
+      v.src = asset.filename ? '/static/uploads/' + asset.filename : '';
+      v.load();
+      v.play().catch((err) => {
+        console.warn('Video play failed, skipping:', asset.filename, err);
+        clearTimeout(timeout);
+        settle(() => advance());
+      });
+
+    } else {
+      const img = document.createElement('img');
+      layer.appendChild(img);
+
+      img.onload = () => {
+        swap(next);
+        startProg(IMAGE_MS);
+        clearTimeout(advanceTimer);
+        advanceTimer = setTimeout(advance, IMAGE_MS);
+      };
+
+      img.onerror = () => {
+        console.warn('Image error, skipping:', asset.filename);
+        advance();
+      };
+
+      img.src = '/static/uploads/' + asset.filename;
+    }
+  }
+
+  function swap(next) {
+    layers[active].classList.remove('active');
+    layers[active].classList.add('out');
+    layers[next].classList.add('active');
+    const prev = active;
+    active = next;
+    setTimeout(() => {
+      layers[prev].classList.remove('out');
+      layers[prev].innerHTML = '';
+    }, 350);
+  }
+
+  function advance() {
+    if (advancing) return;
+    advancing = true;
+    clearTimeout(advanceTimer);
+    idx = (idx + 1) % playlist.length;
+    load(idx);
+  }
+
+  function startProg(ms) {
+    progBar.style.transition = 'none';
+    progBar.style.width = '0%';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      progBar.style.transition = `width ${ms}ms linear`;
+      progBar.style.width = '100%';
+    }));
+  }
+</script>
+</body>
+</html>
