@@ -1,17 +1,19 @@
 import os
 import json
 import uuid
+import tempfile
 from pathlib import Path
 from flask import Flask, render_template, request, jsonify, send_from_directory, redirect, url_for
 
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024  # 500 MB upload limit
 
 # Always resolve paths relative to this file, not the working directory
 BASE_DIR = Path(__file__).parent
 DEFAULT_UPLOAD_DIR = Path("/media/gsw/gsw/gsw-media")
 UPLOAD_FOLDER = Path(os.environ.get("GSW_MEDIA_DIR", str(DEFAULT_UPLOAD_DIR)))
 PLAYLIST_FILE = BASE_DIR / "playlist.json"
-ALLOWED_EXTENSIONS = {".mp4", ".png", ".jpg", ".jpeg"}
+ALLOWED_EXTENSIONS = {".mp4", ".mov", ".png", ".jpg", ".jpeg"}
 
 try:
     UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
@@ -29,8 +31,17 @@ def load_playlist():
 
 
 def save_playlist(playlist):
-    with open(PLAYLIST_FILE, "w") as f:
-        json.dump(playlist, f, indent=2)
+    tmp_fd, tmp_path = tempfile.mkstemp(dir=str(PLAYLIST_FILE.parent), suffix=".tmp")
+    try:
+        with os.fdopen(tmp_fd, "w") as f:
+            json.dump(playlist, f, indent=2)
+        os.replace(tmp_path, str(PLAYLIST_FILE))
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def sync_playlist():
@@ -47,7 +58,7 @@ def sync_playlist():
             playlist.append({
                 "id": str(uuid.uuid4()),
                 "filename": fname,
-                "type": "video" if ext == ".mp4" else "image"
+                "type": "video" if ext in (".mp4", ".mov") else "image"
             })
     save_playlist(playlist)
     return playlist

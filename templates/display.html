@@ -72,15 +72,16 @@
       v.playsInline = true;
       v.setAttribute('playsinline', '');
       v.setAttribute('webkit-playsinline', '');
-      v.muted = false;
+      v.muted = true;           // Start muted — unmute after play succeeds
       v.volume = 1.0;
       v.autoplay = true;
-      v.preload = 'metadata';
+      v.preload = 'auto';       // Preload fully — kiosk has fixed playlist
 
       let done = false;
       const settle = (fn) => {
         if (done) return;
         done = true;
+        clearTimeout(timeout);  // Always clear timeout on settle
         fn();
       };
 
@@ -96,13 +97,11 @@
       }, { once: true });
 
       v.addEventListener('ended', () => {
-        clearTimeout(timeout);
         advance();
       }, { once: true });
 
       v.addEventListener('error', () => {
         console.warn('Video error, skipping:', asset.filename);
-        clearTimeout(timeout);
         settle(() => advance());
       }, { once: true });
 
@@ -114,9 +113,12 @@
 
       v.src = asset.filename ? '/static/uploads/' + asset.filename : '';
       v.load();
-      v.play().catch((err) => {
+      v.play().then(() => {
+        // Play succeeded — now unmute for audio
+        v.muted = false;
+      }).catch((err) => {
+        // Muted play failed too — skip
         console.warn('Video play failed, skipping:', asset.filename, err);
-        clearTimeout(timeout);
         settle(() => advance());
       });
 
@@ -147,6 +149,13 @@
     const prev = active;
     active = next;
     setTimeout(() => {
+      // Clean up any playing video before removing the DOM node
+      const oldVid = layers[prev].querySelector('video');
+      if (oldVid) {
+        oldVid.pause();
+        oldVid.removeAttribute('src');
+        oldVid.load();
+      }
       layers[prev].classList.remove('out');
       layers[prev].innerHTML = '';
     }, 350);
@@ -168,6 +177,19 @@
       progBar.style.width = '100%';
     }));
   }
+
+  // Live-reload: check every 30s if playlist changed in admin
+  setInterval(async () => {
+    try {
+      const res = await fetch('/api/playlist');
+      const fresh = await res.json();
+      const currentIds = playlist.map(p => p.id).join(',');
+      const freshIds = fresh.map(p => p.id).join(',');
+      if (currentIds !== freshIds) {
+        location.reload();
+      }
+    } catch (e) { /* ignore fetch errors */ }
+  }, 30000);
 </script>
 </body>
 </html>

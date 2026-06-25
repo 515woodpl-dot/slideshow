@@ -27,9 +27,35 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
+# ── Force audio output to HDMI ──
+# Pi4 has two HDMI ports: card 0 = HDMI0, card 1 = HDMI1.
+# We try both so it works regardless of which port the TV is on.
 if command -v amixer >/dev/null 2>&1; then
-  amixer -q sset Master 100% unmute || true
-  amixer -q sset PCM 100% unmute || true
+  # Unmute analog controls (harmless even when using HDMI)
+  amixer -q sset Master 100% unmute 2>/dev/null || true
+  amixer -q sset PCM 100% unmute 2>/dev/null || true
+  # Unmute HDMI outputs — the control name varies by OS/driver
+  for card in 0 1 2; do
+    amixer -c "$card" -q sset HDMI 100% unmute 2>/dev/null || true
+    amixer -c "$card" -q sset 'HDMI 0' 100% unmute 2>/dev/null || true
+    amixer -c "$card" -q sset 'HDMI 1' 100% unmute 2>/dev/null || true
+  done
+fi
+
+# If PulseAudio or PipeWire is running, set the default sink to HDMI
+if command -v pactl >/dev/null 2>&1; then
+  HDMI_SINK=$(pactl list short sinks 2>/dev/null | grep -i hdmi | head -1 | awk '{print $2}')
+  if [ -n "${HDMI_SINK:-}" ]; then
+    pactl set-default-sink "$HDMI_SINK" 2>/dev/null || true
+    pactl set-sink-volume "$HDMI_SINK" 100% 2>/dev/null || true
+    pactl set-sink-mute "$HDMI_SINK" 0 2>/dev/null || true
+  fi
+fi
+
+# If wpctl (PipeWire/WirePlumber) is available, unmute + max volume
+if command -v wpctl >/dev/null 2>&1; then
+  wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0 2>/dev/null || true
+  wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null || true
 fi
 
 exec /usr/bin/chromium \
