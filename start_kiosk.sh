@@ -58,6 +58,16 @@ if command -v wpctl >/dev/null 2>&1; then
   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null || true
 fi
 
+# ── Disable screen blanking / screensaver ──
+# Without this, many Pi setups blank the screen after 10 minutes
+if command -v xset >/dev/null 2>&1; then
+  xset s off 2>/dev/null || true         # disable screensaver
+  xset -dpms 2>/dev/null || true         # disable DPMS (energy star)
+  xset s noblank 2>/dev/null || true     # don't blank the screen
+fi
+# Wayland equivalent (wlr-based compositors)
+export WLR_IDLE_TIMEOUT=0
+
 exec /usr/bin/chromium \
   --kiosk \
   --password-store=basic \
@@ -66,6 +76,7 @@ exec /usr/bin/chromium \
   --disable-session-crashed-bubble \
   --autoplay-policy=no-user-gesture-required \
   --enable-features=UseOzonePlatform \
+  --disable-features=AudioServiceOutOfProcess \
   --ozone-platform=wayland \
   --ignore-gpu-blocklist \
   --enable-gpu-rasterization \
@@ -74,6 +85,7 @@ exec /usr/bin/chromium \
   --disable-renderer-backgrounding \
   --disable-backgrounding-occluded-windows \
   --disable-background-media-suspend \
+  --disable-hang-monitor \
   --hide-cursor \
   --cursor-none \
   "$APP_URL"

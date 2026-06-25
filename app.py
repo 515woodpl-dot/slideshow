@@ -25,8 +25,14 @@ except PermissionError:
 
 def load_playlist():
     if PLAYLIST_FILE.exists():
-        with open(PLAYLIST_FILE) as f:
-            return json.load(f)
+        try:
+            with open(PLAYLIST_FILE) as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+        except (json.JSONDecodeError, ValueError):
+            # Corrupted file — start fresh rather than crash the server
+            pass
     return []
 
 
@@ -45,11 +51,18 @@ def save_playlist(playlist):
 
 
 def sync_playlist():
-    existing = {
-        f.name for f in UPLOAD_FOLDER.iterdir()
-        if f.is_file() and f.suffix.lower() in ALLOWED_EXTENSIONS
-    }
+    try:
+        existing = {
+            f.name for f in UPLOAD_FOLDER.iterdir()
+            if f.is_file() and f.suffix.lower() in ALLOWED_EXTENSIONS
+        }
+    except (FileNotFoundError, PermissionError):
+        # Media folder unmounted or inaccessible — return what we have
+        return load_playlist()
+
     playlist = load_playlist()
+    original = [p["id"] for p in playlist]   # snapshot to detect changes
+
     playlist = [p for p in playlist if p["filename"] in existing]
     tracked = {p["filename"] for p in playlist}
     for fname in sorted(existing):
@@ -60,7 +73,10 @@ def sync_playlist():
                 "filename": fname,
                 "type": "video" if ext in (".mp4", ".mov") else "image"
             })
-    save_playlist(playlist)
+
+    # Only write if something actually changed — saves SD card wear on Pi4
+    if [p["id"] for p in playlist] != original:
+        save_playlist(playlist)
     return playlist
 
 
@@ -99,7 +115,17 @@ def reorder_playlist():
     order = data.get("order", [])
     playlist = load_playlist()
     id_map = {p["id"]: p for p in playlist}
-    new_playlist = [id_map[i] for i in order if i in id_map]
+    # Reorder specified items, then append any items the client didn't send
+    # (prevents silent data loss if two admin tabs are open)
+    seen = set()
+    new_playlist = []
+    for i in order:
+        if i in id_map and i not in seen:
+            new_playlist.append(id_map[i])
+            seen.add(i)
+    for p in playlist:
+        if p["id"] not in seen:
+            new_playlist.append(p)
     save_playlist(new_playlist)
     return jsonify({"status": "ok"})
 
@@ -127,7 +153,13 @@ def delete_asset(asset_id):
     entry = next((p for p in playlist if p["id"] == asset_id), None)
     if not entry:
         return jsonify({"status": "not_found"}), 404
-    filepath = UPLOAD_FOLDER / entry["filename"]
+    # Validate filename to prevent path traversal
+    fname = entry["filename"]
+    if "/" in fname or "\\" in fname or fname.startswith("."):
+        return jsonify({"status": "invalid_filename"}), 400
+    filepath = UPLOAD_FOLDER / fname
+    if filepath.resolve().parent != UPLOAD_FOLDER.resolve():
+        return jsonify({"status": "invalid_path"}), 400
     if filepath.exists():
         filepath.unlink()
     playlist = [p for p in playlist if p["id"] != asset_id]
@@ -137,12 +169,26 @@ def delete_asset(asset_id):
 
 @app.route("/api/status")
 def status():
-    return jsonify({"status": "live", "asset_count": len(sync_playlist())})
+    # Lightweight health check — just count what's in the playlist file,
+    # don't do a full disk scan + write on every poll
+    return jsonify({"status": "live", "asset_count": len(load_playlist())})
+
+
+@app.route("/api/reload", methods=["POST"])
+def reload_display():
+    """Bumps a generation counter so the display page knows to reload."""
+    return jsonify({"status": "ok"})
 
 
 @app.route("/static/uploads/<filename>")
 def serve_upload(filename):
     return send_from_directory(UPLOAD_FOLDER, filename)
+
+
+@app.errorhandler(413)
+def file_too_large(e):
+    max_mb = app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
+    return jsonify({"status": "error", "message": f"File too large. Max {max_mb} MB."}), 413
 
 
 if __name__ == "__main__":

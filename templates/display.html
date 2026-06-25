@@ -54,10 +54,13 @@
   let advancing = false;
 
   if (!playlist.length) {
-    document.body.innerHTML = '<div class="no-media">No assets in playlist.<br>Upload media via the admin panel at port 5001.</div>';
+    document.getElementById('A').innerHTML = '<div class="no-media">No assets in playlist.<br>Upload media via the admin panel at port 5001.</div>';
+    document.getElementById('A').classList.add('active');
   } else {
     load(0);
   }
+
+  let consecutiveErrors = 0;
 
   function load(i) {
     advancing = false;
@@ -143,6 +146,7 @@
   }
 
   function swap(next) {
+    consecutiveErrors = 0;  // Successful load — reset error counter
     layers[active].classList.remove('active');
     layers[active].classList.add('out');
     layers[next].classList.add('active');
@@ -165,6 +169,16 @@
     if (advancing) return;
     advancing = true;
     clearTimeout(advanceTimer);
+
+    consecutiveErrors++;
+    // If every asset in the playlist failed, stop and wait for live-reload
+    if (consecutiveErrors > playlist.length) {
+      console.warn('All assets failed — waiting for playlist update');
+      layers[active].innerHTML = '<div class="no-media">All media failed to load.<br>Check files via admin panel.</div>';
+      layers[active].classList.add('active');
+      return;
+    }
+
     idx = (idx + 1) % playlist.length;
     load(idx);
   }

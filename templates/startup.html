@@ -161,20 +161,38 @@
 <script>
   const TOTAL = 20;
   let t = TOTAL;
+  let redirected = false;
   const numEl = document.getElementById('num');
   const ring  = document.getElementById('ring');
 
   requestAnimationFrame(() => requestAnimationFrame(() => ring.classList.add('go')));
 
+  function goToDisplay() {
+    if (redirected) return;
+    redirected = true;
+    clearInterval(iv);
+    clearInterval(poll);
+    document.body.classList.add('out');
+    setTimeout(() => { window.location.href = '/display'; }, 900);
+  }
+
+  // Countdown timer
   const iv = setInterval(() => {
     t--;
     numEl.textContent = t;
-    if (t <= 0) {
-      clearInterval(iv);
-      document.body.classList.add('out');
-      setTimeout(() => { window.location.href = '/display'; }, 900);
-    }
+    if (t <= 0) goToDisplay();
   }, 1000);
+
+  // Also poll server — redirect early once assets are ready
+  const poll = setInterval(async () => {
+    try {
+      const res = await fetch('/api/status');
+      const data = await res.json();
+      if (data.status === 'live' && data.asset_count > 0) {
+        goToDisplay();
+      }
+    } catch {}
+  }, 2000);
 </script>
 </body>
 </html>

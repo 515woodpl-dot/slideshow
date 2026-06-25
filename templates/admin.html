@@ -315,7 +315,7 @@
           {% if a.type == 'image' %}
           <img src="/static/uploads/{{ a.filename }}" alt="{{ a.filename }}" loading="lazy">
           {% else %}
-          <video src="/static/uploads/{{ a.filename }}" muted preload="metadata"></video>
+          <video src="/static/uploads/{{ a.filename }}" muted preload="none"></video>
           {% endif %}
           <div class="badge">{{ a.type }}</div>
           <div class="live-dot"></div>
@@ -379,6 +379,7 @@ const prog = document.getElementById('prog');
 const bar = document.getElementById('bar');
 const barLbl = document.getElementById('barLbl');
 
+zone.addEventListener('dragenter', e => { e.preventDefault(); });
 zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
 zone.addEventListener('dragleave', () => zone.classList.remove('over'));
 zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('over'); upload(e.dataTransfer.files); });
@@ -392,12 +393,22 @@ async function upload(files) {
   bar.style.width = '25%';
   barLbl.textContent = `Uploading ${files.length} file(s)...`;
   try {
-    await fetch('/api/upload', {method:'POST', body: fd});
+    const res = await fetch('/api/upload', {method:'POST', body: fd});
+    if (!res.ok) {
+      let msg = 'Upload failed';
+      try {
+        const err = await res.json();
+        if (err.message) msg = err.message;
+      } catch {}
+      toast(msg, 'err');
+      prog.classList.remove('show');
+      return;
+    }
     bar.style.width = '100%';
     barLbl.textContent = 'Done! Reloading...';
     setTimeout(() => location.reload(), 500);
   } catch {
-    toast('Upload failed', 'err');
+    toast('Upload failed — network error', 'err');
     prog.classList.remove('show');
   }
 }
