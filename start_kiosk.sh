@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-APP_DIR="/home/gsw/gsw"
+APP_DIR="/home/gsw/slideshow"
 APP_URL="http://127.0.0.1:5001/"
 APP_HEALTH="http://127.0.0.1:5001/api/status"
 APP_LOG="/tmp/gsw-app.log"

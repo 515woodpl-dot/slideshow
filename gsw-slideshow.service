@@ -1,0 +1,15 @@
+[Unit]
+Description=Golden Stone Works Slideshow CMS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/gsw/slideshow
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/gsw/slideshow/.venv/bin/python /home/gsw/slideshow/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

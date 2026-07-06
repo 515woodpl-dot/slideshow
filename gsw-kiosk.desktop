@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Golden Stone Works Kiosk
+Comment=Start the showroom slideshow kiosk
+Exec=/home/gsw/slideshow/kiosk.sh
+Terminal=false
+X-GNOME-Autostart-enabled=true

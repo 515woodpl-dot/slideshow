@@ -133,6 +133,12 @@
     border-color: var(--accent); background: var(--surface);
     transform: translateY(-1px); box-shadow: var(--shadow-md);
   }
+  .upload-zone.uploading {
+    cursor: wait;
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+  .upload-zone.uploading input { pointer-events: none; }
   .upload-zone input {
     position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
   }
@@ -148,8 +154,14 @@
   .prog-wrap { display: none; margin-top: 18px; }
   .prog-wrap.show { display: block; }
   .prog-bar-bg { height: 3px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
-  .prog-bar { height: 100%; background: var(--accent); border-radius: 99px; width: 0; transition: width 0.3s; }
+  .prog-bar { height: 100%; background: var(--accent); border-radius: 99px; width: 0; transition: width 0.15s linear; }
   .prog-lbl { font-size: 0.72rem; color: var(--text-tertiary); margin-top: 7px; font-family: var(--mono); }
+  .prog-detail {
+    font-size: 0.72rem; color: var(--text-secondary); margin-top: 9px;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    flex-wrap: wrap;
+  }
+  .prog-detail span { font-family: var(--mono); color: var(--text-tertiary); }
 
   /* Grid */
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px,1fr)); gap: 16px; }
@@ -296,6 +308,7 @@
       <div class="prog-wrap" id="prog">
         <div class="prog-bar-bg"><div class="prog-bar" id="bar"></div></div>
         <div class="prog-lbl" id="barLbl">Uploading...</div>
+        <div class="prog-detail" id="barDetail"></div>
       </div>
     </div>
   </div>
@@ -378,6 +391,8 @@ const fi = document.getElementById('fileInput');
 const prog = document.getElementById('prog');
 const bar = document.getElementById('bar');
 const barLbl = document.getElementById('barLbl');
+const barDetail = document.getElementById('barDetail');
+let uploading = false;
 
 zone.addEventListener('dragenter', e => { e.preventDefault(); });
 zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
@@ -387,30 +402,97 @@ fi.addEventListener('change', () => upload(fi.files));
 
 async function upload(files) {
   if (!files.length) return;
-  const fd = new FormData();
-  for (const f of files) fd.append('files', f);
+  if (uploading) {
+    toast('Upload already in progress', 'err');
+    return;
+  }
+
+  const batch = [...files];
+  const totalBytes = batch.reduce((sum, file) => sum + file.size, 0);
+  let uploadedBeforeCurrent = 0;
+  let uploadedFiles = 0;
+  uploading = true;
+  zone.classList.add('uploading');
   prog.classList.add('show');
-  bar.style.width = '25%';
-  barLbl.textContent = `Uploading ${files.length} file(s)...`;
+  bar.style.width = '0%';
+  barLbl.textContent = `Uploading 0 of ${batch.length} files`;
+  barDetail.innerHTML = `<span>0%</span><span>${formatBytes(0)} / ${formatBytes(totalBytes)}</span>`;
+
   try {
-    const res = await fetch('/api/upload', {method:'POST', body: fd});
-    if (!res.ok) {
-      let msg = 'Upload failed';
-      try {
-        const err = await res.json();
-        if (err.message) msg = err.message;
-      } catch {}
-      toast(msg, 'err');
-      prog.classList.remove('show');
-      return;
+    for (const file of batch) {
+      barLbl.textContent = `Uploading ${uploadedFiles + 1} of ${batch.length}: ${file.name}`;
+      await uploadOne(file, currentLoaded => {
+        const uploadedBytes = uploadedBeforeCurrent + currentLoaded;
+        const pct = totalBytes ? Math.min(100, Math.round((uploadedBytes / totalBytes) * 100)) : 100;
+        bar.style.width = `${pct}%`;
+        barDetail.innerHTML = `<span>${pct}%</span><span>${formatBytes(uploadedBytes)} / ${formatBytes(totalBytes)}</span>`;
+      });
+      uploadedBeforeCurrent += file.size;
+      uploadedFiles++;
+      const pct = totalBytes ? Math.min(100, Math.round((uploadedBeforeCurrent / totalBytes) * 100)) : 100;
+      bar.style.width = `${pct}%`;
+      barLbl.textContent = `Uploaded ${uploadedFiles} of ${batch.length} files`;
+      barDetail.innerHTML = `<span>${pct}%</span><span>${formatBytes(uploadedBeforeCurrent)} / ${formatBytes(totalBytes)}</span>`;
     }
+
     bar.style.width = '100%';
     barLbl.textContent = 'Done! Reloading...';
+    barDetail.innerHTML = `<span>100%</span><span>${formatBytes(totalBytes)} uploaded</span>`;
     setTimeout(() => location.reload(), 500);
-  } catch {
-    toast('Upload failed — network error', 'err');
+  } catch (err) {
+    toast(err.message || 'Upload failed', 'err');
+    barLbl.textContent = 'Upload failed';
     prog.classList.remove('show');
+  } finally {
+    uploading = false;
+    zone.classList.remove('uploading');
+    fi.value = '';
   }
+}
+
+function uploadOne(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append('files', file);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload');
+
+    xhr.upload.addEventListener('progress', event => {
+      if (event.lengthComputable) onProgress(event.loaded);
+    });
+
+    xhr.addEventListener('load', () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(file.size);
+        resolve();
+        return;
+      }
+
+      let msg = `Upload failed for ${file.name}`;
+      try {
+        const err = JSON.parse(xhr.responseText);
+        if (err.message) msg = err.message;
+      } catch {}
+      reject(new Error(msg));
+    });
+
+    xhr.addEventListener('error', () => reject(new Error(`Network error uploading ${file.name}`)));
+    xhr.addEventListener('timeout', () => reject(new Error(`Timed out uploading ${file.name}`)));
+    xhr.send(fd);
+  });
+}
+
+function formatBytes(bytes) {
+  if (!bytes) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value.toFixed(value >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
 // Stats

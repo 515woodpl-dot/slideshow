@@ -11,15 +11,41 @@ app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024  # 500 MB upload limit
 # Always resolve paths relative to this file, not the working directory
 BASE_DIR = Path(__file__).parent
 DEFAULT_UPLOAD_DIR = Path("/media/gsw/gsw/gsw-media")
-UPLOAD_FOLDER = Path(os.environ.get("GSW_MEDIA_DIR", str(DEFAULT_UPLOAD_DIR)))
+REQUESTED_UPLOAD_FOLDER = Path(os.environ.get("GSW_MEDIA_DIR", str(DEFAULT_UPLOAD_DIR)))
 PLAYLIST_FILE = BASE_DIR / "playlist.json"
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".png", ".jpg", ".jpeg"}
 
-try:
-    UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
-except PermissionError:
-    # Fall back locally so the app can still boot when external media isn't mounted.
-    UPLOAD_FOLDER = BASE_DIR / "gsw-media"
+
+def folder_is_writable(path):
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        tmp_fd, tmp_path = tempfile.mkstemp(dir=str(path), prefix=".write-test-")
+        os.close(tmp_fd)
+        os.unlink(tmp_path)
+        return True
+    except OSError:
+        return False
+
+
+def has_media_files(path):
+    try:
+        return any(
+            f.is_file() and f.suffix.lower() in ALLOWED_EXTENSIONS
+            for f in path.iterdir()
+        )
+    except OSError:
+        return False
+
+
+# Prefer the external media folder when it is writable and already contains media.
+# Keep using the local fallback when it has existing uploads and the external folder is empty.
+UPLOAD_FOLDER = REQUESTED_UPLOAD_FOLDER
+FALLBACK_UPLOAD_FOLDER = BASE_DIR / "gsw-media"
+if (
+    not folder_is_writable(UPLOAD_FOLDER)
+    or (has_media_files(FALLBACK_UPLOAD_FOLDER) and not has_media_files(UPLOAD_FOLDER))
+):
+    UPLOAD_FOLDER = FALLBACK_UPLOAD_FOLDER
     UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
 
 
