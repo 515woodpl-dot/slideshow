@@ -180,6 +180,15 @@
     position: relative; overflow: hidden;
   }
   .thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb::after {
+    content: 'Preview';
+    position: absolute; right: 8px; bottom: 8px;
+    background: rgba(0,0,0,0.62); color: #fff;
+    font-size: 0.58rem; font-weight: 500; letter-spacing: 0.06em;
+    text-transform: uppercase; padding: 4px 7px; border-radius: 5px;
+    opacity: 0; transform: translateY(4px); transition: all 0.15s;
+  }
+  .card:hover .thumb::after { opacity: 1; transform: translateY(0); }
   .badge {
     position: absolute; top: 8px; left: 8px;
     background: rgba(0,0,0,0.55); backdrop-filter: blur(8px);
@@ -227,6 +236,37 @@
   .toast.ok { background: var(--green); }
   .toast.err { background: var(--red); }
   @keyframes tin { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+
+  /* Preview */
+  .preview {
+    position: fixed; inset: 0; z-index: 998;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.72); padding: 32px;
+  }
+  .preview.show { display: flex; }
+  .preview-panel {
+    width: min(1100px, 92vw); background: #0b0b0b;
+    border-radius: var(--radius-sm); overflow: hidden;
+    box-shadow: 0 24px 90px rgba(0,0,0,0.32);
+  }
+  .preview-head {
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.1);
+  }
+  .preview-title {
+    color: #fff; font-family: var(--mono); font-size: 0.76rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .preview-close {
+    margin-left: auto; width: 30px; height: 30px;
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 7px;
+    background: rgba(255,255,255,0.08); color: #fff;
+    cursor: pointer; font-size: 1rem; line-height: 1;
+  }
+  .preview video, .preview img {
+    width: 100%; max-height: min(72vh, 720px);
+    object-fit: contain; display: block; background: #000;
+  }
 
   ::-webkit-scrollbar { width: 5px; }
   ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
@@ -303,7 +343,7 @@
       </div>
       <div class="upload-title">Drop files here or click to browse</div>
       <div class="upload-hint">
-        <b>MP4, MOV</b> — plays full duration with audio &nbsp;·&nbsp; <b>PNG, JPG</b> — shows for 10 seconds
+        Select multiple files at once. <b>MP4, MOV, PNG, JPG</b> &nbsp;·&nbsp; Max <b>500 MB</b> per file
       </div>
       <div class="prog-wrap" id="prog">
         <div class="prog-bar-bg"><div class="prog-bar" id="bar"></div></div>
@@ -328,7 +368,7 @@
           {% if a.type == 'image' %}
           <img src="/static/uploads/{{ a.filename }}" alt="{{ a.filename }}" loading="lazy">
           {% else %}
-          <video src="/static/uploads/{{ a.filename }}" muted preload="none"></video>
+          <video src="/static/uploads/{{ a.filename }}#t=0.5" muted preload="metadata" playsinline></video>
           {% endif %}
           <div class="badge">{{ a.type }}</div>
           <div class="live-dot"></div>
@@ -352,25 +392,118 @@
   </div>
 </main>
 
+<div class="preview" id="preview" aria-hidden="true">
+  <div class="preview-panel">
+    <div class="preview-head">
+      <div class="preview-title" id="previewTitle"></div>
+      <button class="preview-close" id="previewClose" type="button">x</button>
+    </div>
+    <div id="previewBody"></div>
+  </div>
+</div>
+
 <div id="toasts"></div>
 
 <script>
 // Sortable
 const grid = document.getElementById('grid');
+let sorting = false;
 Sortable.create(grid, {
   animation: 200,
   ghostClass: 'sortable-ghost',
   chosenClass: 'sortable-chosen',
-  handle: '.handle',
+  filter: '.btn-del',
+  preventOnFilter: false,
+  onStart: () => { sorting = true; },
   onEnd: async () => {
     const ids = [...grid.querySelectorAll('.card')].map(c => c.dataset.id);
-    await fetch('/api/playlist/reorder', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({order: ids})
-    });
-    toast('Order saved', 'ok');
+    try {
+      await fetch('/api/playlist/reorder', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({order: ids})
+      });
+      toast('Order saved', 'ok');
+    } finally {
+      setTimeout(() => { sorting = false; }, 0);
+    }
   }
+});
+
+// Video thumbnails
+for (const video of grid.querySelectorAll('.thumb video')) {
+  video.addEventListener('loadedmetadata', () => {
+    if (video.duration && video.duration > 1) {
+      video.currentTime = Math.min(0.5, video.duration / 2);
+    }
+  }, { once: true });
+  video.addEventListener('seeked', () => {
+    video.pause();
+  }, { once: true });
+}
+
+// Preview
+const preview = document.getElementById('preview');
+const previewTitle = document.getElementById('previewTitle');
+const previewBody = document.getElementById('previewBody');
+const previewClose = document.getElementById('previewClose');
+
+grid.addEventListener('click', e => {
+  if (sorting) return;
+  const thumb = e.target.closest('.thumb');
+  if (!thumb || e.target.closest('.btn-del')) return;
+
+  const card = thumb.closest('.card');
+  if (!card) return;
+
+  const filename = card.querySelector('.card-name')?.textContent || '';
+  const media = thumb.querySelector('video, img');
+  if (!media) return;
+
+  openPreview(card.dataset.type, filename, media.getAttribute('src').split('#')[0]);
+});
+
+function openPreview(type, filename, src) {
+  previewTitle.textContent = filename;
+  previewBody.innerHTML = '';
+
+  if (type === 'video') {
+    const video = document.createElement('video');
+    video.src = src;
+    video.controls = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.volume = 1;
+    previewBody.appendChild(video);
+  } else {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = filename;
+    previewBody.appendChild(img);
+  }
+
+  preview.classList.add('show');
+  preview.setAttribute('aria-hidden', 'false');
+}
+
+function closePreview() {
+  const video = previewBody.querySelector('video');
+  if (video) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+  previewBody.innerHTML = '';
+  preview.classList.remove('show');
+  preview.setAttribute('aria-hidden', 'true');
+}
+
+previewClose.addEventListener('click', closePreview);
+preview.addEventListener('click', e => {
+  if (e.target === preview) closePreview();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && preview.classList.contains('show')) closePreview();
 });
 
 // Delete
@@ -392,6 +525,7 @@ const prog = document.getElementById('prog');
 const bar = document.getElementById('bar');
 const barLbl = document.getElementById('barLbl');
 const barDetail = document.getElementById('barDetail');
+const MAX_FILE_BYTES = 500 * 1024 * 1024;
 let uploading = false;
 
 zone.addEventListener('dragenter', e => { e.preventDefault(); });
@@ -408,6 +542,15 @@ async function upload(files) {
   }
 
   const batch = [...files];
+  const oversized = batch.filter(file => file.size > MAX_FILE_BYTES);
+  if (oversized.length) {
+    const names = oversized.slice(0, 3).map(file => file.name).join(', ');
+    const suffix = oversized.length > 3 ? ` and ${oversized.length - 3} more` : '';
+    toast(`Over 500 MB: ${names}${suffix}`, 'err');
+    fi.value = '';
+    return;
+  }
+
   const totalBytes = batch.reduce((sum, file) => sum + file.size, 0);
   let uploadedBeforeCurrent = 0;
   let uploadedFiles = 0;

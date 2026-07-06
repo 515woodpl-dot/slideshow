@@ -4,9 +4,11 @@ import uuid
 import tempfile
 from pathlib import Path
 from flask import Flask, render_template, request, jsonify, send_from_directory, redirect, url_for
+from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024  # 500 MB upload limit
+MAX_UPLOAD_BYTES = 500 * 1024 * 1024
+app.config['MAX_CONTENT_LENGTH'] = MAX_UPLOAD_BYTES
 
 # Always resolve paths relative to this file, not the working directory
 BASE_DIR = Path(__file__).parent
@@ -35,6 +37,32 @@ def has_media_files(path):
         )
     except OSError:
         return False
+
+
+def uploaded_file_size(file_storage):
+    pos = file_storage.stream.tell()
+    file_storage.stream.seek(0, os.SEEK_END)
+    size = file_storage.stream.tell()
+    file_storage.stream.seek(pos)
+    return size
+
+
+def unique_upload_name(original_name):
+    safe_name = secure_filename(original_name)
+    if not safe_name:
+        safe_name = f"upload{Path(original_name).suffix.lower()}"
+
+    path = Path(safe_name)
+    stem = path.stem or "upload"
+    suffix = path.suffix.lower()
+    candidate = f"{stem}{suffix}"
+    counter = 2
+
+    while (UPLOAD_FOLDER / candidate).exists():
+        candidate = f"{stem}-{counter}{suffix}"
+        counter += 1
+
+    return candidate
 
 
 # Prefer the external media folder when it is writable and already contains media.
@@ -166,7 +194,13 @@ def upload():
         ext = Path(f.filename).suffix.lower()
         if ext not in ALLOWED_EXTENSIONS:
             continue
-        safe_name = str(uuid.uuid4()) + ext
+        if uploaded_file_size(f) > MAX_UPLOAD_BYTES:
+            max_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+            return jsonify({
+                "status": "error",
+                "message": f"{f.filename} is too large. Max {max_mb} MB per file."
+            }), 413
+        safe_name = unique_upload_name(f.filename)
         f.save(UPLOAD_FOLDER / safe_name)
         uploaded.append(safe_name)
     sync_playlist()
@@ -213,8 +247,8 @@ def serve_upload(filename):
 
 @app.errorhandler(413)
 def file_too_large(e):
-    max_mb = app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
-    return jsonify({"status": "error", "message": f"File too large. Max {max_mb} MB."}), 413
+    max_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+    return jsonify({"status": "error", "message": f"File too large. Max {max_mb} MB per file."}), 413
 
 
 if __name__ == "__main__":
