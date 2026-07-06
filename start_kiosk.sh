@@ -52,8 +52,24 @@ if command -v pactl >/dev/null 2>&1; then
   fi
 fi
 
-# If wpctl (PipeWire/WirePlumber) is available, unmute + max volume
+# If wpctl (PipeWire/WirePlumber) is available, prefer HDMI and unmute + max volume
 if command -v wpctl >/dev/null 2>&1; then
+  HDMI_WP_SINK=$(wpctl status 2>/dev/null | awk '
+    /Sinks:/ { in_sinks=1; next }
+    /Sources:/ { in_sinks=0 }
+    in_sinks && /HDMI/ {
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^[0-9]+\.$/) {
+          sub(/\.$/, "", $i)
+          print $i
+          exit
+        }
+      }
+    }
+  ')
+  if [ -n "${HDMI_WP_SINK:-}" ]; then
+    wpctl set-default "$HDMI_WP_SINK" 2>/dev/null || true
+  fi
   wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0 2>/dev/null || true
   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null || true
 fi

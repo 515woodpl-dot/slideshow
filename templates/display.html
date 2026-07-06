@@ -75,7 +75,7 @@
       v.playsInline = true;
       v.setAttribute('playsinline', '');
       v.setAttribute('webkit-playsinline', '');
-      v.muted = true;           // Start muted — unmute after play succeeds
+      v.muted = false;
       v.volume = 1.0;
       v.autoplay = true;
       v.preload = 'auto';       // Preload fully — kiosk has fixed playlist
@@ -116,13 +116,13 @@
 
       v.src = asset.filename ? '/static/uploads/' + asset.filename : '';
       v.load();
-      v.play().then(() => {
-        // Play succeeded — now unmute for audio
-        v.muted = false;
-      }).catch((err) => {
-        // Muted play failed too — skip
-        console.warn('Video play failed, skipping:', asset.filename, err);
-        settle(() => advance());
+      v.play().catch((err) => {
+        console.warn('Video play with audio failed; retrying muted:', asset.filename, err);
+        v.muted = true;
+        v.play().catch((mutedErr) => {
+          console.warn('Video play failed, skipping:', asset.filename, mutedErr);
+          settle(() => advance());
+        });
       });
 
     } else {
