@@ -41,7 +41,12 @@
 <div id="prog"></div>
 
 <script>
+  const BASE_PATH = {{ base_path | tojson }};
   const playlist = {{ playlist | tojson }};
+  // A video flagged "scheduled" only plays during its Sunday broadcast window
+  // (see playScheduled below) — it must never be part of the normal rotation,
+  // otherwise it plays (and loops) outside its scheduled time.
+  const rotation = playlist.filter(p => !p.scheduled);
   const layers = [document.getElementById('A'), document.getElementById('B')];
   const progBar = document.getElementById('prog');
 
@@ -53,8 +58,8 @@
   let advanceTimer = null;
   let advancing = false;
 
-  if (!playlist.length) {
-    document.getElementById('A').innerHTML = '<div class="no-media">No assets in playlist.<br>Upload media via the admin panel at port 5001.</div>';
+  if (!rotation.length) {
+    document.getElementById('A').innerHTML = '<div class="no-media">No assets in playlist.<br>Upload media via the admin panel.</div>';
     document.getElementById('A').classList.add('active');
   } else {
     load(0);
@@ -64,7 +69,7 @@
 
   function load(i) {
     advancing = false;
-    const asset = playlist[i];
+    const asset = rotation[i];
     const next = active === 0 ? 1 : 0;
     const layer = layers[next];
 
@@ -114,7 +119,7 @@
         }
       }, { once: true });
 
-      v.src = asset.filename ? '/static/uploads/' + asset.filename : '';
+      v.src = asset.filename ? BASE_PATH + '/static/uploads/' + asset.filename : '';
       v.load();
       v.play().catch((err) => {
         console.warn('Video play with audio failed; retrying muted:', asset.filename, err);
@@ -129,11 +134,13 @@
       const img = document.createElement('img');
       layer.appendChild(img);
 
+      const ms = asset.duration ? Math.round(asset.duration * 1000) : IMAGE_MS;
+
       img.onload = () => {
         swap(next);
-        startProg(IMAGE_MS);
+        startProg(ms);
         clearTimeout(advanceTimer);
-        advanceTimer = setTimeout(advance, IMAGE_MS);
+        advanceTimer = setTimeout(advance, ms);
       };
 
       img.onerror = () => {
@@ -141,7 +148,7 @@
         advance();
       };
 
-      img.src = '/static/uploads/' + asset.filename;
+      img.src = BASE_PATH + '/static/uploads/' + asset.filename;
     }
   }
 
@@ -171,15 +178,15 @@
     clearTimeout(advanceTimer);
 
     consecutiveErrors++;
-    // If every asset in the playlist failed, stop and wait for live-reload
-    if (consecutiveErrors > playlist.length) {
+    // If every asset in the rotation failed, stop and wait for live-reload
+    if (consecutiveErrors > rotation.length) {
       console.warn('All assets failed — waiting for playlist update');
       layers[active].innerHTML = '<div class="no-media">All media failed to load.<br>Check files via admin panel.</div>';
       layers[active].classList.add('active');
       return;
     }
 
-    idx = (idx + 1) % playlist.length;
+    idx = (idx + 1) % rotation.length;
     load(idx);
   }
 
@@ -195,7 +202,7 @@
   // Live-reload: check every 30s if playlist changed in admin
   setInterval(async () => {
     try {
-      const res = await fetch('/api/playlist');
+      const res = await fetch(BASE_PATH + '/api/playlist');
       const fresh = await res.json();
       const currentIds = playlist.map(p => p.id).join(',');
       const freshIds = fresh.map(p => p.id).join(',');
@@ -204,6 +211,103 @@
       }
     } catch (e) { /* ignore fetch errors */ }
   }, 30000);
+
+  // ── Scheduled playback override ──────────────────────────────────────
+  // A single video can be flagged "scheduled" in the admin panel. On the
+  // configured day/times it must immediately preempt whatever is currently
+  // showing, then hand control back to the normal rotation afterward.
+  const DAY_INDEX = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
+  let scheduleInfo = { video: null, day: 'sunday', times: [] };
+  let lastScheduleTrigger = null;
+  let inScheduledPlayback = false;
+  let resumeIdx = 0;
+
+  async function refreshSchedule() {
+    try {
+      const res = await fetch(BASE_PATH + '/api/schedule');
+      scheduleInfo = await res.json();
+    } catch (e) { /* keep last known schedule on fetch failure */ }
+  }
+  refreshSchedule();
+  setInterval(refreshSchedule, 30000);
+
+  function checkSchedule() {
+    if (!scheduleInfo.video || inScheduledPlayback || !playlist.length) return;
+    const now = new Date();
+    if (now.getDay() !== (DAY_INDEX[scheduleInfo.day] ?? 0)) return;
+    const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    if (!scheduleInfo.times.includes(hhmm)) return;
+    const key = now.toDateString() + ' ' + hhmm;
+    if (lastScheduleTrigger === key) return;
+    lastScheduleTrigger = key;
+    playScheduled();
+  }
+  setInterval(checkSchedule, 5000);
+
+  function playScheduled() {
+    inScheduledPlayback = true;
+    resumeIdx = idx;
+    advancing = true;           // block the normal advance() loop while we override
+    clearTimeout(advanceTimer);
+
+    const next = active === 0 ? 1 : 0;
+    const layer = layers[next];
+    const oldLayer = layers[active];
+
+    // Kill whatever is currently playing immediately — highest priority.
+    const oldVid = oldLayer.querySelector('video');
+    if (oldVid) {
+      oldVid.pause();
+      oldVid.removeAttribute('src');
+      oldVid.load();
+    }
+    layer.innerHTML = '';
+
+    const v = document.createElement('video');
+    v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.muted = false;
+    v.volume = 1.0;
+    v.autoplay = true;
+    v.preload = 'auto';
+    layer.appendChild(v);
+
+    const finish = () => {
+      inScheduledPlayback = false;
+      advancing = false;
+      if (!rotation.length) {
+        layers[active].innerHTML = '<div class="no-media">No assets in playlist.<br>Upload media via the admin panel.</div>';
+        layers[active].classList.add('active');
+        return;
+      }
+      load(resumeIdx % rotation.length);   // resume normal rotation where it was interrupted
+    };
+
+    v.addEventListener('ended', finish, { once: true });
+    v.addEventListener('error', finish, { once: true });
+    v.addEventListener('loadedmetadata', () => {
+      if (v.duration && isFinite(v.duration)) startProg(v.duration * 1000);
+    }, { once: true });
+
+    v.src = BASE_PATH + '/static/uploads/' + scheduleInfo.video.filename;
+    v.load();
+
+    // Instant cut — no crossfade delay for a scheduled override.
+    layers[active].classList.remove('active');
+    layers[active].classList.add('out');
+    layer.classList.add('active');
+    active = next;
+    setTimeout(() => {
+      oldLayer.classList.remove('out');
+      oldLayer.innerHTML = '';
+    }, 350);
+
+    v.play().catch(() => {
+      v.muted = true;
+      v.play().catch(finish);
+    });
+  }
 </script>
 </body>
 </html>

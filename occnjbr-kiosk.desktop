@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Golden Stone Works Kiosk
+Name=OCCNJBR Kiosk
 Comment=Start the showroom slideshow kiosk
-Exec=/home/gsw/slideshow/kiosk.sh
+Exec=/home/blueroom/slideshow/kiosk.sh
 Terminal=false
 X-GNOME-Autostart-enabled=true

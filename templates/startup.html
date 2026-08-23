@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GSW — Starting</title>
+<title>OCCNJBR — Starting</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,200;9..40,300;9..40,400;9..40,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,200;9..40,300;9..40,400;9..40,600&family=Dancing+Script:wght@600;700&display=swap" rel="stylesheet">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -25,7 +25,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 120px;
+    gap: 90px;
     animation: rise 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
   @keyframes rise {
@@ -35,42 +35,22 @@
 
   .logo-area { text-align: center; }
 
-  .logo-box {
-    width: 560px;
-    height: 434px;
-    background: #ffffff;
-    border-radius: 48px;
-    display: grid;
-    place-items: center;
-    margin: 0 auto 72px;
-    padding: 60px;
-    border: 1px solid rgba(0,0,0,0.06);
-    box-shadow:
-      0 4px 6px rgba(0,0,0,0.02),
-      0 20px 60px rgba(0,0,0,0.06),
-      0 80px 160px rgba(0,0,0,0.05);
-  }
-
-  .logo-box img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-  }
-
   .brand {
-    font-size: 5.25rem;
-    font-weight: 600;
-    letter-spacing: -0.03em;
-    color: #1a1916;
+    font-family: 'Dancing Script', cursive;
+    font-size: 8rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: #0197cc;
     line-height: 1;
-    margin-bottom: 18px;
+    margin-bottom: 22px;
   }
 
   .tagline {
-    font-size: 1.75rem;
-    font-weight: 300;
-    color: #b0afa9;
-    letter-spacing: 0.12em;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 1.5rem;
+    font-weight: 400;
+    color: rgba(0,0,0,0.7);
+    letter-spacing: 0.08em;
     text-transform: uppercase;
   }
 
@@ -101,7 +81,7 @@
   /* Circumference = 2 x pi x 88 = 552.9 */
   .ring-fill {
     fill: none;
-    stroke: #f97316;
+    stroke: #0197cc;
     stroke-width: 4;
     stroke-linecap: round;
     stroke-dasharray: 552.9;
@@ -115,7 +95,7 @@
   .num {
     font-size: 3.5rem;
     font-weight: 300;
-    color: #1a1916;
+    color: rgba(0,0,0,0.7);
     letter-spacing: -0.04em;
     font-feature-settings: 'tnum';
     position: relative;
@@ -128,7 +108,7 @@
     font-weight: 400;
     letter-spacing: 0.18em;
     text-transform: uppercase;
-    color: #c8c7c4;
+    color: rgba(0,0,0,0.7);
   }
 
   body.out { animation: fade 0.9s ease forwards; }
@@ -139,11 +119,8 @@
 
 <div class="wrap">
   <div class="logo-area">
-    <div class="logo-box">
-      <img src="/static/logo.png" alt="Golden Stone Works">
-    </div>
-    <div class="brand">Golden Stone Works</div>
-    <div class="tagline">Crafting Memories</div>
+    <div class="brand">Welcome Team</div>
+    <div class="tagline">The system is loading</div>
   </div>
 
   <div class="timer-area">
@@ -159,9 +136,12 @@
 </div>
 
 <script>
+  const BASE_PATH = {{ base_path | tojson }};
   const TOTAL = 20;
   let t = TOTAL;
   let redirected = false;
+  let timerDone = false;
+  let assetsReady = false;
   const numEl = document.getElementById('num');
   const ring  = document.getElementById('ring');
 
@@ -169,26 +149,35 @@
 
   function goToDisplay() {
     if (redirected) return;
+    // Never leave before the countdown visibly reaches 0, and never leave
+    // until the server confirms assets are ready — whichever finishes last.
+    if (!timerDone || !assetsReady) return;
     redirected = true;
     clearInterval(iv);
     clearInterval(poll);
     document.body.classList.add('out');
-    setTimeout(() => { window.location.href = '/display'; }, 900);
+    setTimeout(() => { window.location.href = BASE_PATH + '/display'; }, 900);
   }
 
   // Countdown timer
   const iv = setInterval(() => {
     t--;
-    numEl.textContent = t;
-    if (t <= 0) goToDisplay();
+    numEl.textContent = Math.max(t, 0);
+    if (t <= 0) {
+      timerDone = true;
+      clearInterval(iv);
+      goToDisplay();
+    }
   }, 1000);
 
-  // Also poll server — redirect early once assets are ready
+  // Poll server for asset readiness in parallel — but this alone can never
+  // trigger an early redirect before the countdown finishes.
   const poll = setInterval(async () => {
     try {
-      const res = await fetch('/api/status');
+      const res = await fetch(BASE_PATH + '/api/status');
       const data = await res.json();
       if (data.status === 'live' && data.asset_count > 0) {
+        assetsReady = true;
         goToDisplay();
       }
     } catch {}

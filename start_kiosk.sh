@@ -1,10 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
-APP_DIR="/home/gsw/slideshow"
-APP_URL="http://127.0.0.1:5001/"
-APP_HEALTH="http://127.0.0.1:5001/api/status"
-APP_LOG="/tmp/gsw-app.log"
+APP_DIR="/home/blueroom/slideshow"
+BASE_PATH="/blueroom"
+APP_URL="http://127.0.0.1:5001${BASE_PATH}/"
+APP_HEALTH="http://127.0.0.1:5001${BASE_PATH}/api/status"
+APP_LOG="/tmp/occnjbr-app.log"
 
 export WLR_NO_HARDWARE_CURSORS=1
 export DISPLAY=:0
@@ -84,6 +85,13 @@ fi
 # Wayland equivalent (wlr-based compositors)
 export WLR_IDLE_TIMEOUT=0
 
+# Chromium's native Wayland surfaces are drawn by the compositor, which has no
+# idle-hide option; run through XWayland instead so unclutter-xfixes can hide
+# the cursor via the X11 XFixes extension.
+if command -v unclutter-xfixes >/dev/null 2>&1; then
+  unclutter-xfixes --timeout 1 --jitter 1 &
+fi
+
 exec /usr/bin/chromium \
   --kiosk \
   --password-store=basic \
@@ -91,9 +99,7 @@ exec /usr/bin/chromium \
   --disable-infobars \
   --disable-session-crashed-bubble \
   --autoplay-policy=no-user-gesture-required \
-  --enable-features=UseOzonePlatform \
-  --disable-features=AudioServiceOutOfProcess \
-  --ozone-platform=wayland \
+  --ozone-platform=x11 \
   --ignore-gpu-blocklist \
   --enable-gpu-rasterization \
   --enable-zero-copy \
@@ -102,6 +108,4 @@ exec /usr/bin/chromium \
   --disable-backgrounding-occluded-windows \
   --disable-background-media-suspend \
   --disable-hang-monitor \
-  --hide-cursor \
-  --cursor-none \
   "$APP_URL"

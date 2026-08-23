@@ -1,0 +1,19 @@
+[Unit]
+Description=OCCNJBR Slideshow CMS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=blueroom
+Group=blueroom
+NoNewPrivileges=true
+WorkingDirectory=/home/blueroom/slideshow
+Environment=PYTHONUNBUFFERED=1
+Environment=BASE_PATH=/blueroom
+ExecStart=/home/blueroom/slideshow/.venv/bin/python /home/blueroom/slideshow/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

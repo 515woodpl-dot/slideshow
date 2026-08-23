@@ -3,40 +3,34 @@ import json
 import uuid
 import tempfile
 from pathlib import Path
-from flask import Flask, render_template, request, jsonify, send_from_directory, redirect, url_for
+from flask import Flask, Blueprint, render_template, request, jsonify, send_from_directory, redirect, url_for
 from werkzeug.utils import secure_filename
 
-app = Flask(__name__)
+# Mounted under this path (e.g. behind a Tailscale Funnel reverse proxy that
+# forwards the full incoming path, unstripped, to this app).
+BASE_PATH = os.environ.get("BASE_PATH", "/blueroom").rstrip("/")
+
+app = Flask(__name__, static_folder=None)
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 app.config['MAX_CONTENT_LENGTH'] = MAX_UPLOAD_BYTES
 
+bp = Blueprint("main", __name__)
+
 # Always resolve paths relative to this file, not the working directory
 BASE_DIR = Path(__file__).parent
-DEFAULT_UPLOAD_DIR = Path("/media/gsw/gsw/gsw-media")
-REQUESTED_UPLOAD_FOLDER = Path(os.environ.get("GSW_MEDIA_DIR", str(DEFAULT_UPLOAD_DIR)))
+DEFAULT_UPLOAD_DIR = Path("/media/blueroom/00A5-A059/occnjbr-media")
+UPLOAD_FOLDER = Path(os.environ.get("OCCNJBR_MEDIA_DIR", str(DEFAULT_UPLOAD_DIR)))
+UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
 PLAYLIST_FILE = BASE_DIR / "playlist.json"
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".png", ".jpg", ".jpeg"}
 
+# Fixed Sunday broadcast schedule — highest priority, overrides whatever is playing.
+SCHEDULED_DAY = "sunday"
+SCHEDULED_TIMES = ["08:28", "09:58", "11:28"]
 
-def folder_is_writable(path):
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-        tmp_fd, tmp_path = tempfile.mkstemp(dir=str(path), prefix=".write-test-")
-        os.close(tmp_fd)
-        os.unlink(tmp_path)
-        return True
-    except OSError:
-        return False
-
-
-def has_media_files(path):
-    try:
-        return any(
-            f.is_file() and f.suffix.lower() in ALLOWED_EXTENSIONS
-            for f in path.iterdir()
-        )
-    except OSError:
-        return False
+DEFAULT_IMAGE_DURATION = 10  # seconds
+MIN_IMAGE_DURATION = 1
+MAX_IMAGE_DURATION = 300
 
 
 def uploaded_file_size(file_storage):
@@ -63,18 +57,6 @@ def unique_upload_name(original_name):
         counter += 1
 
     return candidate
-
-
-# Prefer the external media folder when it is writable and already contains media.
-# Keep using the local fallback when it has existing uploads and the external folder is empty.
-UPLOAD_FOLDER = REQUESTED_UPLOAD_FOLDER
-FALLBACK_UPLOAD_FOLDER = BASE_DIR / "gsw-media"
-if (
-    not folder_is_writable(UPLOAD_FOLDER)
-    or (has_media_files(FALLBACK_UPLOAD_FOLDER) and not has_media_files(UPLOAD_FOLDER))
-):
-    UPLOAD_FOLDER = FALLBACK_UPLOAD_FOLDER
-    UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
 
 
 def load_playlist():
@@ -122,11 +104,16 @@ def sync_playlist():
     for fname in sorted(existing):
         if fname not in tracked:
             ext = Path(fname).suffix.lower()
-            playlist.append({
+            is_video = ext in (".mp4", ".mov")
+            entry = {
                 "id": str(uuid.uuid4()),
                 "filename": fname,
-                "type": "video" if ext in (".mp4", ".mov") else "image"
-            })
+                "type": "video" if is_video else "image",
+                "scheduled": False
+            }
+            if not is_video:
+                entry["duration"] = DEFAULT_IMAGE_DURATION
+            playlist.append(entry)
 
     # Only write if something actually changed — saves SD card wear on Pi4
     if [p["id"] for p in playlist] != original:
@@ -134,36 +121,117 @@ def sync_playlist():
     return playlist
 
 
-@app.route("/")
+@bp.route("/")
 def index():
-    return redirect(url_for("startup"))
+    return redirect(url_for("main.startup"))
 
 
-@app.route("/admin")
+@bp.route("/admin")
 def admin():
     playlist = sync_playlist()
     images = [p for p in playlist if p["type"] == "image"]
     videos = [p for p in playlist if p["type"] == "video"]
-    return render_template("admin.html", playlist=playlist, image_count=len(images), video_count=len(videos))
+    return render_template(
+        "admin.html",
+        playlist=playlist,
+        image_count=len(images),
+        video_count=len(videos),
+        base_path=BASE_PATH,
+        scheduled_times=SCHEDULED_TIMES,
+        scheduled_day=SCHEDULED_DAY,
+    )
 
 
-@app.route("/startup")
+@bp.route("/startup")
 def startup():
-    return render_template("startup.html")
+    return render_template("startup.html", base_path=BASE_PATH)
 
 
-@app.route("/display")
+@bp.route("/display")
 def display():
     playlist = sync_playlist()
-    return render_template("display.html", playlist=playlist)
+    return render_template("display.html", playlist=playlist, base_path=BASE_PATH)
 
 
-@app.route("/api/playlist")
+@bp.route("/api/playlist")
 def api_playlist():
     return jsonify(sync_playlist())
 
 
-@app.route("/api/playlist/reorder", methods=["POST"])
+@bp.route("/api/schedule")
+def api_schedule():
+    playlist = load_playlist()
+    video = next((p for p in playlist if p.get("scheduled")), None)
+    return jsonify({"video": video, "day": SCHEDULED_DAY, "times": SCHEDULED_TIMES})
+
+
+@bp.route("/api/playlist/<asset_id>/schedule", methods=["POST"])
+def toggle_schedule(asset_id):
+    playlist = load_playlist()
+    entry = next((p for p in playlist if p["id"] == asset_id), None)
+    if not entry:
+        return jsonify({"status": "not_found"}), 404
+    if entry["type"] != "video":
+        return jsonify({"status": "error", "message": "Only videos can be scheduled"}), 400
+
+    turning_on = not entry.get("scheduled", False)
+    for p in playlist:
+        p["scheduled"] = False
+    if turning_on:
+        entry["scheduled"] = True
+    save_playlist(playlist)
+    return jsonify({"status": "ok", "scheduled": turning_on})
+
+
+@bp.route("/api/playlist/<asset_id>/duration", methods=["POST"])
+def set_duration(asset_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        seconds = float(data.get("seconds"))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Invalid duration"}), 400
+    if not (MIN_IMAGE_DURATION <= seconds <= MAX_IMAGE_DURATION):
+        return jsonify({
+            "status": "error",
+            "message": f"Duration must be between {MIN_IMAGE_DURATION} and {MAX_IMAGE_DURATION} seconds"
+        }), 400
+
+    playlist = load_playlist()
+    entry = next((p for p in playlist if p["id"] == asset_id), None)
+    if not entry:
+        return jsonify({"status": "not_found"}), 404
+    if entry["type"] != "image":
+        return jsonify({"status": "error", "message": "Only images have a configurable duration"}), 400
+
+    entry["duration"] = seconds
+    save_playlist(playlist)
+    return jsonify({"status": "ok", "duration": seconds})
+
+
+@bp.route("/api/playlist/duration/bulk", methods=["POST"])
+def set_duration_bulk():
+    data = request.get_json(silent=True) or {}
+    try:
+        seconds = float(data.get("seconds"))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Invalid duration"}), 400
+    if not (MIN_IMAGE_DURATION <= seconds <= MAX_IMAGE_DURATION):
+        return jsonify({
+            "status": "error",
+            "message": f"Duration must be between {MIN_IMAGE_DURATION} and {MAX_IMAGE_DURATION} seconds"
+        }), 400
+
+    playlist = load_playlist()
+    updated = 0
+    for p in playlist:
+        if p["type"] == "image":
+            p["duration"] = seconds
+            updated += 1
+    save_playlist(playlist)
+    return jsonify({"status": "ok", "duration": seconds, "updated": updated})
+
+
+@bp.route("/api/playlist/reorder", methods=["POST"])
 def reorder_playlist():
     data = request.get_json()
     order = data.get("order", [])
@@ -184,7 +252,7 @@ def reorder_playlist():
     return jsonify({"status": "ok"})
 
 
-@app.route("/api/upload", methods=["POST"])
+@bp.route("/api/upload", methods=["POST"])
 def upload():
     files = request.files.getlist("files")
     uploaded = []
@@ -207,7 +275,7 @@ def upload():
     return jsonify({"status": "ok", "uploaded": uploaded})
 
 
-@app.route("/api/delete/<asset_id>", methods=["DELETE"])
+@bp.route("/api/delete/<asset_id>", methods=["DELETE"])
 def delete_asset(asset_id):
     playlist = load_playlist()
     entry = next((p for p in playlist if p["id"] == asset_id), None)
@@ -227,22 +295,56 @@ def delete_asset(asset_id):
     return jsonify({"status": "ok"})
 
 
-@app.route("/api/status")
+@bp.route("/api/delete/bulk", methods=["POST"])
+def delete_bulk():
+    data = request.get_json(silent=True) or {}
+    ids = data.get("ids")
+    if not isinstance(ids, list) or not ids:
+        return jsonify({"status": "error", "message": "No assets specified"}), 400
+
+    playlist = load_playlist()
+    id_set = set(ids)
+    deleted = []
+    for entry in playlist:
+        if entry["id"] not in id_set:
+            continue
+        fname = entry["filename"]
+        if "/" in fname or "\\" in fname or fname.startswith("."):
+            continue
+        filepath = UPLOAD_FOLDER / fname
+        if filepath.resolve().parent != UPLOAD_FOLDER.resolve():
+            continue
+        if filepath.exists():
+            filepath.unlink()
+        deleted.append(entry["id"])
+
+    deleted_set = set(deleted)
+    playlist = [p for p in playlist if p["id"] not in deleted_set]
+    save_playlist(playlist)
+    return jsonify({"status": "ok", "deleted": deleted})
+
+
+@bp.route("/api/status")
 def status():
     # Lightweight health check — just count what's in the playlist file,
     # don't do a full disk scan + write on every poll
     return jsonify({"status": "live", "asset_count": len(load_playlist())})
 
 
-@app.route("/api/reload", methods=["POST"])
+@bp.route("/api/reload", methods=["POST"])
 def reload_display():
     """Bumps a generation counter so the display page knows to reload."""
     return jsonify({"status": "ok"})
 
 
-@app.route("/static/uploads/<filename>")
+@bp.route("/static/uploads/<filename>")
 def serve_upload(filename):
     return send_from_directory(UPLOAD_FOLDER, filename)
+
+
+@bp.route("/static/<path:filename>")
+def serve_static(filename):
+    return send_from_directory(BASE_DIR / "static", filename)
 
 
 @app.errorhandler(413)
@@ -251,9 +353,18 @@ def file_too_large(e):
     return jsonify({"status": "error", "message": f"File too large. Max {max_mb} MB per file."}), 413
 
 
+app.register_blueprint(bp, url_prefix=BASE_PATH)
+
+
+@app.route("/")
+def root_redirect():
+    # Convenience redirect when hitting the app directly (e.g. http://host:5001/)
+    return redirect(f"{BASE_PATH}/startup")
+
+
 if __name__ == "__main__":
-    print("\n  Golden Stone Works - Showroom CMS")
-    print("  Admin  ->  http://127.0.0.1:5001/admin")
+    print("\n  OCCNJBR - Showroom CMS")
+    print(f"  Admin  ->  http://127.0.0.1:5001{BASE_PATH}/admin")
     print(f"  Media  ->  {UPLOAD_FOLDER}")
     print("  Press CTRL+C to stop\n")
     app.run(host="0.0.0.0", port=5001, debug=False)
