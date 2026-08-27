@@ -8,6 +8,15 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  window.OCC_AUTH = {
+    basePath: {{ base_path | tojson }},
+    supabaseUrl: {{ supabase_url | tojson }},
+    supabaseAnonKey: {{ supabase_anon_key | tojson }},
+  };
+</script>
+<script src="{{ base_path }}/static/js/auth-session.js"></script>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -370,6 +379,10 @@
   </a>
 
   <div class="sidebar-footer">
+    <a href="#" id="logoutLink" class="nav-item" style="margin-bottom: 10px;">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2H3.5a1 1 0 00-1 1v10a1 1 0 001 1H6M10.5 11l3-3-3-3M13.3 8H6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Sign out
+    </a>
     <div class="status-pill">
       <div class="dot" id="dot"></div>
       <div class="status-text">
@@ -379,6 +392,15 @@
     </div>
   </div>
 </aside>
+
+<script>
+  document.getElementById('logoutLink').addEventListener('click', async (e) => {
+    e.preventDefault();
+    await fetch('{{ base_path }}/api/auth/logout', { method: 'POST' });
+    if (window.__occSupabase) { await window.__occSupabase.auth.signOut(); }
+    window.location.href = '{{ base_path }}/login';
+  });
+</script>
 
 <main class="main">
   <div class="page-header">

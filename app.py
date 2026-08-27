@@ -3,8 +3,14 @@ import json
 import uuid
 import tempfile
 from pathlib import Path
+from dotenv import load_dotenv
+load_dotenv()
+
 from flask import Flask, Blueprint, render_template, request, jsonify, send_from_directory, redirect, url_for
 from werkzeug.utils import secure_filename
+
+from auth import auth_bp, login_required
+from supabase_client import SUPABASE_URL, SUPABASE_ANON_KEY
 
 # Mounted under this path (e.g. behind a Tailscale Funnel reverse proxy that
 # forwards the full incoming path, unstripped, to this app).
@@ -127,6 +133,7 @@ def index():
 
 
 @bp.route("/admin")
+@login_required
 def admin():
     playlist = sync_playlist()
     images = [p for p in playlist if p["type"] == "image"]
@@ -139,6 +146,8 @@ def admin():
         base_path=BASE_PATH,
         scheduled_times=SCHEDULED_TIMES,
         scheduled_day=SCHEDULED_DAY,
+        supabase_url=SUPABASE_URL,
+        supabase_anon_key=SUPABASE_ANON_KEY,
     )
 
 
@@ -166,6 +175,7 @@ def api_schedule():
 
 
 @bp.route("/api/playlist/<asset_id>/schedule", methods=["POST"])
+@login_required
 def toggle_schedule(asset_id):
     playlist = load_playlist()
     entry = next((p for p in playlist if p["id"] == asset_id), None)
@@ -184,6 +194,7 @@ def toggle_schedule(asset_id):
 
 
 @bp.route("/api/playlist/<asset_id>/duration", methods=["POST"])
+@login_required
 def set_duration(asset_id):
     data = request.get_json(silent=True) or {}
     try:
@@ -209,6 +220,7 @@ def set_duration(asset_id):
 
 
 @bp.route("/api/playlist/duration/bulk", methods=["POST"])
+@login_required
 def set_duration_bulk():
     data = request.get_json(silent=True) or {}
     try:
@@ -232,6 +244,7 @@ def set_duration_bulk():
 
 
 @bp.route("/api/playlist/reorder", methods=["POST"])
+@login_required
 def reorder_playlist():
     data = request.get_json()
     order = data.get("order", [])
@@ -253,6 +266,7 @@ def reorder_playlist():
 
 
 @bp.route("/api/upload", methods=["POST"])
+@login_required
 def upload():
     files = request.files.getlist("files")
     uploaded = []
@@ -276,6 +290,7 @@ def upload():
 
 
 @bp.route("/api/delete/<asset_id>", methods=["DELETE"])
+@login_required
 def delete_asset(asset_id):
     playlist = load_playlist()
     entry = next((p for p in playlist if p["id"] == asset_id), None)
@@ -296,6 +311,7 @@ def delete_asset(asset_id):
 
 
 @bp.route("/api/delete/bulk", methods=["POST"])
+@login_required
 def delete_bulk():
     data = request.get_json(silent=True) or {}
     ids = data.get("ids")
@@ -354,6 +370,7 @@ def file_too_large(e):
 
 
 app.register_blueprint(bp, url_prefix=BASE_PATH)
+app.register_blueprint(auth_bp, url_prefix=BASE_PATH)
 
 
 @app.route("/")

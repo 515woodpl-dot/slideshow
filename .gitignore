@@ -2,3 +2,6 @@ __pycache__/
 *.py[cod]
 occnjbr-media/
 .venv/
+
+# Secrets — never commit real credentials
+.env
