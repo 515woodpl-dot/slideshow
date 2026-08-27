@@ -284,8 +284,39 @@
       load(resumeIdx % rotation.length);   // resume normal rotation where it was interrupted
     };
 
-    v.addEventListener('ended', finish, { once: true });
-    v.addEventListener('error', finish, { once: true });
+    // Cut over only once the video can actually show a frame — cutting
+    // immediately (as this used to) leaves the screen blank/white for
+    // however long decoding takes, with nothing to recover a stall.
+    let cutOver = false;
+    let settled = false;
+    const doCutOver = () => {
+      if (cutOver) return;
+      cutOver = true;
+      clearTimeout(loadTimeout);
+      layers[active].classList.remove('active');
+      layers[active].classList.add('out');
+      layer.classList.add('active');
+      active = next;
+      setTimeout(() => {
+        oldLayer.classList.remove('out');
+        oldLayer.innerHTML = '';
+      }, 350);
+    };
+    const settle = (fn) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(loadTimeout);
+      fn();
+    };
+
+    const loadTimeout = setTimeout(() => {
+      console.warn('Scheduled video timed out, resuming rotation:', scheduleInfo.video.filename);
+      settle(finish);
+    }, VIDEO_LOAD_TIMEOUT_MS);
+
+    v.addEventListener('canplay', doCutOver, { once: true });
+    v.addEventListener('ended', () => settle(finish), { once: true });
+    v.addEventListener('error', () => settle(finish), { once: true });
     v.addEventListener('loadedmetadata', () => {
       if (v.duration && isFinite(v.duration)) startProg(v.duration * 1000);
     }, { once: true });
@@ -293,19 +324,9 @@
     v.src = BASE_PATH + '/static/uploads/' + scheduleInfo.video.filename;
     v.load();
 
-    // Instant cut — no crossfade delay for a scheduled override.
-    layers[active].classList.remove('active');
-    layers[active].classList.add('out');
-    layer.classList.add('active');
-    active = next;
-    setTimeout(() => {
-      oldLayer.classList.remove('out');
-      oldLayer.innerHTML = '';
-    }, 350);
-
     v.play().catch(() => {
       v.muted = true;
-      v.play().catch(finish);
+      v.play().catch(() => settle(finish));
     });
   }
 </script>
