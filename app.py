@@ -20,6 +20,15 @@ app = Flask(__name__, static_folder=None)
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 app.config['MAX_CONTENT_LENGTH'] = MAX_UPLOAD_BYTES
 
+# The only thing that ever talks to this process is Tailscale (serve/funnel,
+# proxying over 127.0.0.1) or the kiosk browser on this same Pi — never a
+# real network interface. This one proxy hop is why remote_addr/scheme need
+# ProxyFix: without it every request (rate limiting, access logs) looks like
+# it came from 127.0.0.1 over plain HTTP, even when it really came from the
+# public internet over HTTPS via Funnel.
+from werkzeug.middleware.proxy_fix import ProxyFix
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
 bp = Blueprint("main", __name__)
 
 # Always resolve paths relative to this file, not the working directory
@@ -384,4 +393,8 @@ if __name__ == "__main__":
     print(f"  Admin  ->  http://127.0.0.1:5001{BASE_PATH}/admin")
     print(f"  Media  ->  {UPLOAD_FOLDER}")
     print("  Press CTRL+C to stop\n")
-    app.run(host="0.0.0.0", port=5001, debug=False)
+    # Loopback only — the kiosk browser and Tailscale (serve/funnel) both
+    # reach this over 127.0.0.1. Binding 0.0.0.0 would also put an
+    # unauthenticated-transport, plain-HTTP copy of this app on the LAN
+    # (and WAN, if the router ever forwards the port) with no benefit.
+    app.run(host="127.0.0.1", port=5001, debug=False)
