@@ -11,7 +11,7 @@ from werkzeug.utils import secure_filename
 
 from auth import auth_bp, login_required
 from announcements import ann_bp
-from supabase_client import SUPABASE_URL, SUPABASE_ANON_KEY
+from supabase_client import SUPABASE_URL, SUPABASE_ANON_KEY, get_admin_client, is_configured
 
 # Mounted under this path (e.g. behind a Tailscale Funnel reverse proxy that
 # forwards the full incoming path, unstripped, to this app).
@@ -118,6 +118,17 @@ def sync_playlist():
         return load_playlist()
 
     playlist = load_playlist()
+
+    # An empty folder when we already have a non-empty playlist almost
+    # never means someone genuinely deleted every file — far more likely
+    # is a drive that's mid-remount, or OCCNJBR_MEDIA_DIR pointing
+    # somewhere unexpected. Treat it like the folder being missing
+    # entirely rather than wiping every schedule/order/duration setting;
+    # a stale-but-intact playlist (broken thumbnails, skip-on-error in the
+    # display) is a far safer failure mode than silently discarding it.
+    if not existing and playlist:
+        return playlist
+
     original = [p["id"] for p in playlist]   # snapshot to detect changes
 
     playlist = [p for p in playlist if p["filename"] in existing]
@@ -182,10 +193,35 @@ def startup():
     return render_template("startup.html", base_path=BASE_PATH)
 
 
+def active_announcements():
+    """Active announcements, admin-ordered, for weaving into the display rotation."""
+    if not is_configured():
+        return []
+    try:
+        res = (
+            get_admin_client()
+            .table("announcements")
+            .select("*")
+            .eq("is_active", True)
+            .order("sort_order")
+            .execute()
+        )
+        return res.data
+    except Exception:
+        # Never let a Supabase hiccup take the kiosk display down.
+        return []
+
+
 @bp.route("/display")
 def display():
     playlist = sync_playlist()
-    return render_template("display.html", playlist=playlist, base_path=BASE_PATH)
+    announcements = active_announcements()
+    return render_template(
+        "display.html",
+        playlist=playlist,
+        announcements=announcements,
+        base_path=BASE_PATH,
+    )
 
 
 @bp.route("/api/playlist")

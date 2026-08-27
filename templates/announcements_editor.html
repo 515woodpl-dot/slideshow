@@ -18,7 +18,7 @@
     --font: 'DM Sans', sans-serif;
   }
   body { font-family: var(--font); background: var(--surface); color: var(--text-primary); height: 100vh; overflow: hidden; }
-  .layout { display: grid; grid-template-columns: 220px 1fr 260px; height: 100vh; }
+  .layout { display: grid; grid-template-columns: 220px 1fr 200px 260px; height: 100vh; }
 
   /* ---- Left: announcement list ---- */
   .list-panel { background: var(--white); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 16px 12px; overflow-y: auto; }
@@ -95,6 +95,27 @@
      image down/up, never crop part of it away. */
   .el-image img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; display: block; }
 
+  /* ---- Layers panel (between canvas and properties) ---- */
+  .layers-panel { background: var(--white); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; }
+  .layers-panel h3 { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); padding: 16px 14px 10px; }
+  .layer-row {
+    display: flex; align-items: center; gap: 7px; padding: 7px 8px; margin: 0 8px 3px;
+    border-radius: var(--radius-sm); font-size: 0.76rem; cursor: pointer; border: 1px solid transparent;
+  }
+  .layer-row:hover { background: var(--surface); }
+  .layer-row.selected { background: var(--surface-2); border-color: var(--blue); }
+  .layer-row.dragging { opacity: 0.35; }
+  .layer-row.drop-target { border-color: var(--text-primary); border-style: dashed; }
+  .layer-row.hidden-layer { opacity: 0.45; }
+  .layer-row .lr-icon { width: 16px; text-align: center; flex-shrink: 0; color: var(--text-tertiary); font-size: 0.7rem; }
+  .layer-row .lr-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer-row .lr-btn {
+    flex-shrink: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;
+    border: none; background: none; cursor: pointer; color: var(--text-tertiary); border-radius: 5px; font-size: 0.72rem;
+  }
+  .layer-row .lr-btn:hover { background: var(--white); color: var(--text-primary); }
+  .layers-empty { font-size: 0.74rem; color: var(--text-tertiary); padding: 4px 14px 16px; line-height: 1.5; }
+
   /* ---- Right: properties ---- */
   .props-panel { background: var(--white); border-left: 1px solid var(--border); padding: 18px; overflow-y: auto; }
   .props-panel h3 { font-size: 0.78rem; font-weight: 600; margin-bottom: 12px; }
@@ -147,6 +168,12 @@
       <button class="save-btn" id="saveBtn">Save</button>
     </div>
     <div class="canvas-wrap" id="canvas"></div>
+  </div>
+
+  <!-- LAYERS: elements in the current announcement, topmost first -->
+  <div class="layers-panel">
+    <h3>Layers</h3>
+    <div id="layersList"></div>
   </div>
 
   <!-- RIGHT: properties -->
@@ -466,8 +493,12 @@ document.getElementById('newBtn').addEventListener('click', () => {
 // ---------- Canvas rendering ----------
 function renderCanvas() {
   canvas.innerHTML = '';
-  elements.forEach(el => canvas.appendChild(buildElNode(el)));
+  // Hidden layers are skipped entirely (not just dimmed) — same as the live
+  // display, and matches how Photoshop's eye toggle actually works. They're
+  // still listed (dimmed) in the Layers panel so they can be un-hidden.
+  elements.filter(el => !el.hidden).forEach(el => canvas.appendChild(buildElNode(el)));
   updatePropsPanel();
+  renderLayers();
 }
 
 function buildElNode(el) {
@@ -574,6 +605,93 @@ document.getElementById('layerForwardBtn').addEventListener('click', () => moveL
 document.getElementById('layerBackwardBtn').addEventListener('click', () => moveLayer('backward'));
 document.getElementById('layerBackBtn').addEventListener('click', () => moveLayer('back'));
 
+// ---------- Layers panel (Photoshop-style: list + drag to reorder + eye) ----------
+function layerLabel(el) {
+  if (el.type === 'text') return (el.text && el.text.trim()) ? el.text.trim() : '(empty text)';
+  if (el.type === 'shape') return el.shape.charAt(0).toUpperCase() + el.shape.slice(1);
+  if (el.type === 'image') return 'Image';
+  return 'Element';
+}
+function layerIcon(el) {
+  if (el.type === 'text') return 'T';
+  if (el.type === 'shape') return el.shape === 'circle' ? '◯' : el.shape === 'line' ? '—' : '▭';
+  if (el.type === 'image') return '🖼';
+  return '•';
+}
+
+function renderLayers() {
+  const list = document.getElementById('layersList');
+  list.innerHTML = '';
+  if (!elements.length) {
+    list.innerHTML = '<div class="layers-empty">No elements yet — add one from the toolbar above the canvas.</div>';
+    return;
+  }
+  // Topmost element (end of the array) is shown first, like Photoshop's panel.
+  [...elements].reverse().forEach(el => {
+    const row = document.createElement('div');
+    row.className = 'layer-row'
+      + (el.id === selectedId ? ' selected' : '')
+      + (el.hidden ? ' hidden-layer' : '');
+    row.draggable = true;
+    row.dataset.id = el.id;
+    row.innerHTML = `
+      <span class="lr-icon">${layerIcon(el)}</span>
+      <span class="lr-name">${escapeHtml(layerLabel(el))}</span>
+      <button type="button" class="lr-btn lr-eye" title="${el.hidden ? 'Show layer' : 'Hide layer'}">${el.hidden ? '🚫' : '👁'}</button>
+      <button type="button" class="lr-btn lr-del" title="Delete layer">×</button>
+    `;
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('.lr-btn')) return;
+      selectElement(el.id);
+    });
+    row.querySelector('.lr-eye').addEventListener('click', (e) => {
+      e.stopPropagation();
+      el.hidden = !el.hidden;
+      markDirty();
+      renderCanvas();
+    });
+    row.querySelector('.lr-del').addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteElement(el.id);
+    });
+
+    // Drag-to-reorder: drop moves the dragged layer to sit where the target
+    // row currently is. Not full insertion-line precision, just a
+    // predictable one-step reorder — good enough for a short layer list.
+    row.addEventListener('dragstart', (e) => {
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', el.id);
+    });
+    row.addEventListener('dragend', () => row.classList.remove('dragging'));
+    row.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      row.classList.add('drop-target');
+    });
+    row.addEventListener('dragleave', () => row.classList.remove('drop-target'));
+    row.addEventListener('drop', (e) => {
+      e.preventDefault();
+      row.classList.remove('drop-target');
+      const draggedId = e.dataTransfer.getData('text/plain');
+      if (!draggedId || draggedId === el.id) return;
+      reorderLayer(draggedId, el.id);
+    });
+
+    list.appendChild(row);
+  });
+}
+
+function reorderLayer(draggedId, targetId) {
+  const fromIdx = elements.findIndex(e => e.id === draggedId);
+  if (fromIdx === -1) return;
+  const [el] = elements.splice(fromIdx, 1);
+  const toIdx = elements.findIndex(e => e.id === targetId); // recomputed post-splice
+  elements.splice(toIdx === -1 ? elements.length : toIdx, 0, el);
+  markDirty();
+  renderCanvas();
+  selectElement(el.id);
+}
+
 // ---------- Drag & resize ----------
 function startDrag(e, el, node, textInner) {
   e.stopPropagation();
@@ -592,6 +710,7 @@ function startDrag(e, el, node, textInner) {
     canvas.querySelectorAll('.el.selected').forEach(n => n.classList.remove('selected'));
     node.classList.add('selected');
     updatePropsPanel();
+    renderLayers(); // cheap — just a handful of list rows, safe to rebuild mid-drag
   }
 
   const startX = e.clientX, startY = e.clientY;

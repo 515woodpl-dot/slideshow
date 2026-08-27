@@ -32,6 +32,14 @@
     color: #555; font-family: sans-serif; font-size: 1rem;
     position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 40px;
   }
+
+  /* ---- Announcement slides ---- */
+  .ann-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .ann-stage { position: relative; transform-origin: center center; }
+  .ann-el { position: absolute; }
+  .ann-el.ann-text { display: flex; overflow: hidden; white-space: pre-wrap; line-height: 1.25; }
+  .ann-el.ann-shape.circle { border-radius: 50%; }
+  .ann-el.ann-image img { width: 100%; height: 100%; object-fit: contain; display: block; }
 </style>
 </head>
 <body>
@@ -43,15 +51,107 @@
 <script>
   const BASE_PATH = {{ base_path | tojson }};
   const playlist = {{ playlist | tojson }};
+  let announcements = {{ announcements | tojson }};
+  const CANVAS_W = 960, CANVAS_H = 540; // must match the editor's reference size
+
   // A video flagged "scheduled" only plays during its Sunday broadcast window
   // (see playScheduled below) — it must never be part of the normal rotation,
-  // otherwise it plays (and loops) outside its scheduled time.
-  const rotation = playlist.filter(p => !p.scheduled);
+  // otherwise it plays (and loops) outside its scheduled time. Active
+  // announcements are appended after the regular media, in the order set in
+  // the admin editor.
+  function buildRotation() {
+    return playlist.filter(p => !p.scheduled)
+      .concat(announcements.map(a => ({ id: a.id, type: 'announcement', filename: null, data: a })));
+  }
+  let rotation = buildRotation();
   const layers = [document.getElementById('A'), document.getElementById('B')];
   const progBar = document.getElementById('prog');
 
   const IMAGE_MS = 10000;
+  const ANNOUNCEMENT_MS = 15000; // announcements carry more to read than a typical photo
   const VIDEO_LOAD_TIMEOUT_MS = 8000;
+
+  // ---------- Announcement rendering ----------
+  // Lazy-loads a Google Font the first time an announcement actually uses
+  // it, mirroring the editor's own loader — without this, a font picked in
+  // the editor would silently fall back to the browser default here.
+  const loadedAnnFonts = new Set();
+  function ensureFontLoaded(cssValue) {
+    const m = /'([^']+)'/.exec(cssValue || '');
+    if (!m) return; // system font (Arial/Georgia) or no value — nothing to fetch
+    const name = m[1];
+    if (loadedAnnFonts.has(name)) return;
+    loadedAnnFonts.add(name);
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = `https://fonts.googleapis.com/css2?family=${name.replace(/ /g, '+')}:wght@300;400;500;600;700&display=swap`;
+    document.head.appendChild(link);
+  }
+
+  function buildAnnEl(el) {
+    const node = document.createElement('div');
+    node.className = 'ann-el';
+    node.style.left = el.x + 'px';
+    node.style.top = el.y + 'px';
+    node.style.width = el.width + 'px';
+    node.style.height = el.height + 'px';
+
+    if (el.type === 'text') {
+      node.classList.add('ann-text');
+      node.style.fontFamily = el.fontFamily;
+      node.style.fontSize = el.fontSize + 'px';
+      node.style.fontWeight = el.fontWeight;
+      node.style.color = el.color;
+      node.style.alignItems = 'center';
+      node.style.justifyContent = el.align === 'center' ? 'center' : el.align === 'right' ? 'flex-end' : 'flex-start';
+      node.style.textAlign = el.align || 'left';
+      node.textContent = el.text;
+      ensureFontLoaded(el.fontFamily);
+    } else if (el.type === 'shape') {
+      node.classList.add('ann-shape', el.shape);
+      if (el.shape === 'line') {
+        node.style.borderTop = `${el.strokeWidth || 3}px solid ${el.stroke}`;
+      } else {
+        node.style.background = el.fill;
+        node.style.border = `${el.strokeWidth}px solid ${el.stroke}`;
+      }
+    } else if (el.type === 'image') {
+      node.classList.add('ann-image');
+      const img = document.createElement('img');
+      img.src = el.src;
+      node.appendChild(img);
+    }
+    return node;
+  }
+
+  function buildAnnouncementNode(ann) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ann-wrap';
+
+    const stage = document.createElement('div');
+    stage.className = 'ann-stage';
+    stage.style.width = CANVAS_W + 'px';
+    stage.style.height = CANVAS_H + 'px';
+    stage.style.background = ann.background_color || '#000';
+    wrap.appendChild(stage);
+
+    try {
+      (ann.elements || []).filter(el => !el.hidden).forEach(el => stage.appendChild(buildAnnEl(el)));
+    } catch (e) {
+      console.warn('Malformed announcement, showing background only:', ann.id, e);
+    }
+
+    // Scale the fixed 960x540 design to fill whatever the real screen is,
+    // same "design at a reference resolution" approach the editor itself
+    // uses — letterboxes rather than distorting if the screen isn't 16:9.
+    function applyScale() {
+      const scale = Math.min(wrap.clientWidth / CANVAS_W, wrap.clientHeight / CANVAS_H);
+      stage.style.transform = `scale(${scale})`;
+    }
+    requestAnimationFrame(applyScale);
+
+    return wrap;
+  }
 
   let idx = 0;
   let active = 0;
@@ -130,6 +230,21 @@
         });
       });
 
+    } else if (asset.type === 'announcement') {
+      let node;
+      try {
+        node = buildAnnouncementNode(asset.data);
+      } catch (e) {
+        console.warn('Announcement failed to render, skipping:', asset.id, e);
+        advance();
+        return;
+      }
+      layer.appendChild(node);
+      swap(next);
+      startProg(ANNOUNCEMENT_MS);
+      clearTimeout(advanceTimer);
+      advanceTimer = setTimeout(advance, ANNOUNCEMENT_MS);
+
     } else {
       const img = document.createElement('img');
       layer.appendChild(img);
@@ -199,14 +314,32 @@
     }));
   }
 
-  // Live-reload: check every 30s if playlist changed in admin
+  // Live-reload: check every 30s if the playlist or active announcements
+  // changed in admin. A full reload naturally rebuilds the whole rotation,
+  // so this doesn't need to patch anything in place — it just needs to
+  // notice something changed. Announcements are fingerprinted by
+  // id+updated_at (not just id) since editing an active announcement's
+  // content/design doesn't change its id.
+  function annFingerprint(list) {
+    return list.map(a => `${a.id}:${a.updated_at}`).join(',');
+  }
+  let lastAnnFingerprint = annFingerprint(announcements);
+
   setInterval(async () => {
     try {
-      const res = await fetch(BASE_PATH + '/api/playlist');
-      const fresh = await res.json();
+      const [playlistRes, annRes] = await Promise.all([
+        fetch(BASE_PATH + '/api/playlist'),
+        fetch(BASE_PATH + '/api/announcements/active'),
+      ]);
+      const fresh = await playlistRes.json();
+      const freshAnnData = await annRes.json();
+      const freshAnnouncements = freshAnnData.announcements || [];
+
       const currentIds = playlist.map(p => p.id).join(',');
       const freshIds = fresh.map(p => p.id).join(',');
-      if (currentIds !== freshIds) {
+      const freshAnnFingerprint = annFingerprint(freshAnnouncements);
+
+      if (currentIds !== freshIds || freshAnnFingerprint !== lastAnnFingerprint) {
         location.reload();
       }
     } catch (e) { /* ignore fetch errors */ }
