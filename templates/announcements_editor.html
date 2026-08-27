@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Announcements — OCCNJBR CMS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@300;400&family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="{{ base_path }}/static/js/supabase-js.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --white: #ffffff; --surface: #f8f8f7; --surface-2: #f2f1ef;
+    --border: rgba(0,0,0,0.07); --border-strong: rgba(0,0,0,0.14);
+    --text-primary: #1a1916; --text-secondary: #6b6a67; --text-tertiary: #a8a7a4;
+    --accent: #1a1916; --blue: #2563eb; --red: #dc2626; --green: #16a34a;
+    --radius: 14px; --radius-sm: 8px;
+    --font: 'DM Sans', sans-serif;
+  }
+  body { font-family: var(--font); background: var(--surface); color: var(--text-primary); height: 100vh; overflow: hidden; }
+  .layout { display: grid; grid-template-columns: 220px 1fr 260px; height: 100vh; }
+
+  /* ---- Left: announcement list ---- */
+  .list-panel { background: var(--white); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 16px 12px; overflow-y: auto; }
+  .back-link { font-size: 0.78rem; color: var(--text-secondary); text-decoration: none; display: block; margin-bottom: 14px; }
+  .back-link:hover { color: var(--text-primary); }
+  .new-btn {
+    width: 100%; padding: 9px; border-radius: var(--radius-sm); border: 1px dashed var(--border-strong);
+    background: none; font-family: inherit; font-size: 0.8rem; font-weight: 500; color: var(--text-primary);
+    cursor: pointer; margin-bottom: 14px;
+  }
+  .new-btn:hover { background: var(--surface); }
+  .ann-item {
+    padding: 9px 10px; border-radius: var(--radius-sm); font-size: 0.8rem;
+    cursor: pointer; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    border: 1px solid transparent;
+  }
+  .ann-item:hover { background: var(--surface); }
+  .ann-item.active { background: var(--surface-2); border-color: var(--border); font-weight: 500; }
+  .ann-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ann-item .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); flex-shrink: 0; }
+  .ann-item.is-active .dot { background: var(--green); }
+  .empty-note { font-size: 0.75rem; color: var(--text-tertiary); padding: 8px 10px; line-height: 1.5; }
+
+  /* ---- Center: canvas ---- */
+  .canvas-panel { display: flex; flex-direction: column; align-items: center; padding: 20px; overflow: auto; }
+  .canvas-toolbar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; width: 960px; max-width: 100%; }
+  .tool-btn {
+    padding: 7px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+    background: var(--white); font-family: inherit; font-size: 0.76rem; font-weight: 500;
+    cursor: pointer; display: flex; align-items: center; gap: 5px; color: var(--text-primary);
+  }
+  .tool-btn:hover { background: var(--surface-2); }
+  .spacer { flex: 1; }
+  .save-btn {
+    padding: 8px 16px; border-radius: var(--radius-sm); border: none;
+    background: var(--accent); color: #fff; font-family: inherit; font-size: 0.78rem; font-weight: 500; cursor: pointer;
+  }
+  .save-btn:hover { opacity: 0.88; }
+  .save-status { font-size: 0.72rem; color: var(--text-tertiary); margin-left: 8px; }
+
+  .canvas-wrap {
+    width: 960px; max-width: 100%; aspect-ratio: 16 / 9;
+    background: #000; position: relative; overflow: hidden;
+    border-radius: 10px; box-shadow: 0 8px 40px rgba(0,0,0,0.18);
+    background-size: cover; background-position: center;
+  }
+  .el {
+    position: absolute; cursor: move; user-select: none;
+    border: 1.5px solid transparent;
+  }
+  .el.selected { border-color: var(--blue); }
+  .el .handle {
+    position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px;
+    background: var(--blue); border-radius: 50%; cursor: nwse-resize; display: none;
+  }
+  .el.selected .handle { display: block; }
+  .el .del {
+    position: absolute; top: -11px; right: -11px; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--red); color: #fff; display: none; align-items: center; justify-content: center;
+    font-size: 12px; cursor: pointer; line-height: 1;
+  }
+  .el.selected .del { display: flex; }
+  .el-text { display: flex; align-items: center; line-height: 1.25; overflow: hidden; white-space: pre-wrap; outline: none; }
+  .el-shape.rectangle { }
+  .el-shape.circle { border-radius: 50%; }
+  .el-shape.line { }
+  .el-image img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; display: block; }
+
+  /* ---- Right: properties ---- */
+  .props-panel { background: var(--white); border-left: 1px solid var(--border); padding: 18px; overflow-y: auto; }
+  .props-panel h3 { font-size: 0.78rem; font-weight: 600; margin-bottom: 12px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 0.7rem; font-weight: 500; color: var(--text-secondary); margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .field input[type=text], .field input[type=number], .field select, .field textarea {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    font-family: inherit; font-size: 0.8rem; outline: none;
+  }
+  .field textarea { resize: vertical; min-height: 50px; }
+  .field input[type=color] { width: 100%; height: 32px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 2px; cursor: pointer; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; }
+  .placeholder-note { font-size: 0.75rem; color: var(--text-tertiary); line-height: 1.6; }
+  .align-btns { display: flex; gap: 4px; }
+  .align-btns button { flex: 1; padding: 6px; border: 1px solid var(--border-strong); background: var(--white); border-radius: 6px; cursor: pointer; font-size: 0.75rem; }
+  .align-btns button.active { background: var(--surface-2); border-color: var(--text-primary); }
+</style>
+</head>
+<body>
+
+<div class="layout">
+
+  <!-- LEFT: announcement list -->
+  <div class="list-panel">
+    <a href="{{ base_path }}/admin" class="back-link">← Back to Assets</a>
+    <button class="new-btn" id="newBtn">+ New Announcement</button>
+    <div id="annList"></div>
+    <div class="empty-note" id="configNote" style="display:none;">
+      Supabase isn't connected yet, so nothing can be saved. Once real credentials
+      are added to <code>.env</code> and <code>schema.sql</code> has been run,
+      this list will load and save for real.
+    </div>
+  </div>
+
+  <!-- CENTER: canvas -->
+  <div class="canvas-panel">
+    <div class="canvas-toolbar">
+      <button class="tool-btn" id="addTextBtn">+ Text</button>
+      <button class="tool-btn" id="addRectBtn">▭ Rectangle</button>
+      <button class="tool-btn" id="addCircleBtn">◯ Circle</button>
+      <button class="tool-btn" id="addLineBtn">— Line</button>
+      <button class="tool-btn" id="addImageBtn">🖼 Image</button>
+      <input type="file" id="imageInput" accept="image/*" style="display:none;">
+      <div class="spacer"></div>
+      <span class="save-status" id="saveStatus"></span>
+      <button class="save-btn" id="saveBtn">Save</button>
+    </div>
+    <div class="canvas-wrap" id="canvas"></div>
+  </div>
+
+  <!-- RIGHT: properties -->
+  <div class="props-panel">
+    <h3>Announcement</h3>
+    <div class="field">
+      <label>Title (internal)</label>
+      <input type="text" id="annTitle" placeholder="e.g. Coffee Hour Reminder">
+    </div>
+    <div class="field">
+      <label>Time (display text)</label>
+      <input type="text" id="annTime" placeholder="e.g. 11:00 every Thursday">
+    </div>
+    <div class="field">
+      <label>Canvas Background</label>
+      <input type="color" id="bgColor" value="#000000">
+    </div>
+    <div class="field toggle-row">
+      <label style="margin:0;">Show on display</label>
+      <input type="checkbox" id="isActive">
+    </div>
+
+    <div id="elementProps" style="display:none;">
+      <h3 style="margin-top:22px;">Selected Element</h3>
+      <div id="textProps" style="display:none;">
+        <div class="field">
+          <label>Text</label>
+          <textarea id="propText"></textarea>
+        </div>
+        <div class="field">
+          <label>Font</label>
+          <select id="propFont">
+            <option value="'DM Sans', sans-serif">DM Sans</option>
+            <option value="'Poppins', sans-serif">Poppins</option>
+            <option value="'Playfair Display', serif">Playfair Display</option>
+            <option value="Georgia, serif">Georgia</option>
+            <option value="Arial, sans-serif">Arial</option>
+          </select>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label>Size (px)</label>
+            <input type="number" id="propFontSize" min="8" max="300">
+          </div>
+          <div class="field">
+            <label>Weight</label>
+            <select id="propFontWeight">
+              <option value="400">Regular</option>
+              <option value="500">Medium</option>
+              <option value="600">Semibold</option>
+              <option value="700">Bold</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Color</label>
+          <input type="color" id="propColor">
+        </div>
+        <div class="field">
+          <label>Align</label>
+          <div class="align-btns">
+            <button type="button" data-align="left">Left</button>
+            <button type="button" data-align="center">Center</button>
+            <button type="button" data-align="right">Right</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="shapeProps" style="display:none;">
+        <div class="field">
+          <label>Fill color</label>
+          <input type="color" id="propFill">
+        </div>
+        <div class="field">
+          <label>Stroke color</label>
+          <input type="color" id="propStroke">
+        </div>
+        <div class="field">
+          <label>Stroke width (px)</label>
+          <input type="number" id="propStrokeWidth" min="0" max="40">
+        </div>
+      </div>
+
+      <div class="row2" style="margin-top: 4px;">
+        <div class="field">
+          <label>Position X</label>
+          <input type="number" id="propX">
+        </div>
+        <div class="field">
+          <label>Position Y</label>
+          <input type="number" id="propY">
+        </div>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label>Width</label>
+          <input type="number" id="propW">
+        </div>
+        <div class="field">
+          <label>Height</label>
+          <input type="number" id="propH">
+        </div>
+      </div>
+    </div>
+
+    <p class="placeholder-note" id="noSelectionNote">Select an element on the canvas to edit its style, or add a new text / shape / image from the toolbar above.</p>
+  </div>
+
+</div>
+
+<script>
+const BASE_PATH = {{ base_path | tojson }};
+window.OCC_AUTH = {
+  basePath: BASE_PATH,
+  supabaseUrl: {{ supabase_url | tojson }},
+  supabaseAnonKey: {{ supabase_anon_key | tojson }},
+};
+</script>
+<script src="{{ base_path }}/static/js/auth-session.js"></script>
+<script>
+const CANVAS_W = 960, CANVAS_H = 540; // 16:9 reference size; display.html scales this to fit the screen
+
+let current = null;      // the announcement object being edited
+let elements = [];       // current.elements, kept as a live JS array
+let selectedId = null;
+let allAnnouncements = [];
+
+const canvas = document.getElementById('canvas');
+const annList = document.getElementById('annList');
+
+function uid() { return 'el_' + Math.random().toString(36).slice(2, 10); }
+
+function blankAnnouncement() {
+  return { id: null, title: 'Untitled announcement', time_label: '', background_color: '#000000', is_active: false, sort_order: allAnnouncements.length, elements: [] };
+}
+
+// ---------- API ----------
+async function api(path, opts = {}) {
+  const res = await fetch(`${BASE_PATH}${path}`, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  if (res.status === 401) {
+    // Cookie may have simply gone stale (e.g. laptop was asleep past the
+    // background refresh window) — try one forced refresh before giving up.
+    const refreshed = window.occRefreshSession ? await window.occRefreshSession() : null;
+    if (refreshed) {
+      const retry = await fetch(`${BASE_PATH}${path}`, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      if (retry.status !== 401) return retry.json();
+    }
+    window.location.href = `${BASE_PATH}/login`;
+    return null;
+  }
+  return res.json();
+}
+
+async function loadList() {
+  const data = await api('/api/announcements');
+  if (!data) return;
+  if (data.status === 'error') {
+    document.getElementById('configNote').style.display = 'block';
+    allAnnouncements = [];
+  } else {
+    allAnnouncements = data.announcements || [];
+  }
+  renderList();
+}
+
+function renderList() {
+  annList.innerHTML = '';
+  allAnnouncements.forEach(a => {
+    const div = document.createElement('div');
+    div.className = 'ann-item' + (current && current.id === a.id ? ' active' : '') + (a.is_active ? ' is-active' : '');
+    div.innerHTML = `<span class="dot"></span><span class="name">${escapeHtml(a.title)}</span>`;
+    div.addEventListener('click', () => loadAnnouncement(a));
+    annList.appendChild(div);
+  });
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML;
+}
+
+function loadAnnouncement(a) {
+  current = JSON.parse(JSON.stringify(a));
+  elements = current.elements || [];
+  selectedId = null;
+  document.getElementById('annTitle').value = current.title || '';
+  document.getElementById('annTime').value = current.time_label || '';
+  document.getElementById('bgColor').value = current.background_color || '#000000';
+  document.getElementById('isActive').checked = !!current.is_active;
+  canvas.style.background = current.background_color || '#000';
+  renderCanvas();
+  renderList();
+}
+
+document.getElementById('newBtn').addEventListener('click', () => {
+  current = blankAnnouncement();
+  elements = [];
+  selectedId = null;
+  document.getElementById('annTitle').value = '';
+  document.getElementById('annTime').value = '';
+  document.getElementById('bgColor').value = '#000000';
+  document.getElementById('isActive').checked = false;
+  canvas.style.background = '#000';
+  renderCanvas();
+  renderList();
+});
+
+// ---------- Canvas rendering ----------
+function renderCanvas() {
+  canvas.innerHTML = '';
+  elements.forEach(el => canvas.appendChild(buildElNode(el)));
+  updatePropsPanel();
+}
+
+function buildElNode(el) {
+  const node = document.createElement('div');
+  node.className = 'el' + (el.id === selectedId ? ' selected' : '');
+  node.style.left = el.x + 'px';
+  node.style.top = el.y + 'px';
+  node.style.width = el.width + 'px';
+  node.style.height = el.height + 'px';
+  node.dataset.id = el.id;
+
+  if (el.type === 'text') {
+    node.classList.add('el-text');
+    node.style.fontFamily = el.fontFamily;
+    node.style.fontSize = el.fontSize + 'px';
+    node.style.fontWeight = el.fontWeight;
+    node.style.color = el.color;
+    node.style.justifyContent = el.align === 'center' ? 'center' : el.align === 'right' ? 'flex-end' : 'flex-start';
+    node.style.textAlign = el.align || 'left';
+    node.textContent = el.text;
+  } else if (el.type === 'shape') {
+    node.classList.add('el-shape', el.shape);
+    node.style.background = el.fill;
+    node.style.border = `${el.strokeWidth}px solid ${el.stroke}`;
+    if (el.shape === 'line') {
+      node.style.background = 'transparent';
+      node.style.borderTop = `${el.strokeWidth || 3}px solid ${el.stroke}`;
+      node.style.border = 'none';
+      node.style.borderTop = `${el.strokeWidth || 3}px solid ${el.stroke}`;
+    }
+  } else if (el.type === 'image') {
+    node.classList.add('el-image');
+    const img = document.createElement('img');
+    img.src = el.src;
+    node.appendChild(img);
+  }
+
+  const del = document.createElement('div');
+  del.className = 'del';
+  del.textContent = '×';
+  del.addEventListener('click', (e) => { e.stopPropagation(); deleteElement(el.id); });
+  node.appendChild(del);
+
+  const handle = document.createElement('div');
+  handle.className = 'handle';
+  node.appendChild(handle);
+
+  node.addEventListener('pointerdown', (e) => startDrag(e, el, node));
+  handle.addEventListener('pointerdown', (e) => { e.stopPropagation(); startResize(e, el, node); });
+  node.addEventListener('dblclick', () => {
+    if (el.type === 'text') { node.contentEditable = true; node.focus(); }
+  });
+  node.addEventListener('blur', () => {
+    if (el.type === 'text' && node.isContentEditable) {
+      node.contentEditable = false;
+      el.text = node.textContent;
+    }
+  });
+
+  return node;
+}
+
+function selectElement(id) {
+  selectedId = id;
+  renderCanvas();
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.target === canvas) selectElement(null);
+});
+
+function deleteElement(id) {
+  elements = elements.filter(e => e.id !== id);
+  if (selectedId === id) selectedId = null;
+  renderCanvas();
+}
+
+// ---------- Drag & resize ----------
+function startDrag(e, el, node) {
+  e.stopPropagation();
+  if (node.isContentEditable) return;
+
+  // Select without a full renderCanvas(). renderCanvas() rebuilds every
+  // element's DOM node from scratch — calling it here (via the old
+  // selectElement(el.id)) destroyed `node` the instant the drag started,
+  // *before* the first pointermove. The code below kept dragging that
+  // now-detached copy while the real, visible node never moved — which is
+  // exactly "can't drag / no live movement / jumps" (it only snapped to
+  // the true position on some later, unrelated re-render).
+  const changingSelection = selectedId !== el.id;
+  selectedId = el.id;
+  if (changingSelection) {
+    canvas.querySelectorAll('.el.selected').forEach(n => n.classList.remove('selected'));
+    node.classList.add('selected');
+    updatePropsPanel();
+  }
+
+  const startX = e.clientX, startY = e.clientY;
+  const origX = el.x, origY = el.y;
+  const scale = canvas.getBoundingClientRect().width / CANVAS_W;
+
+  function onMove(ev) {
+    el.x = Math.round(origX + (ev.clientX - startX) / scale);
+    el.y = Math.round(origY + (ev.clientY - startY) / scale);
+    node.style.left = el.x + 'px';
+    node.style.top = el.y + 'px';
+  }
+  function onUp() {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    updatePropsPanel();
+  }
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onUp);
+}
+
+function startResize(e, el, node) {
+  const startX = e.clientX, startY = e.clientY;
+  const origW = el.width, origH = el.height;
+  const scale = canvas.getBoundingClientRect().width / CANVAS_W;
+
+  function onMove(ev) {
+    el.width = Math.max(20, Math.round(origW + (ev.clientX - startX) / scale));
+    el.height = Math.max(20, Math.round(origH + (ev.clientY - startY) / scale));
+    node.style.width = el.width + 'px';
+    node.style.height = el.height + 'px';
+  }
+  function onUp() {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    updatePropsPanel();
+  }
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onUp);
+}
+
+// ---------- Adding elements ----------
+document.getElementById('addTextBtn').addEventListener('click', () => {
+  elements.push({
+    id: uid(), type: 'text', x: 340, y: 220, width: 280, height: 60,
+    text: 'New text', fontFamily: "'DM Sans', sans-serif", fontSize: 32,
+    fontWeight: '600', color: '#ffffff', align: 'left',
+  });
+  renderCanvas();
+});
+document.getElementById('addRectBtn').addEventListener('click', () => addShape('rectangle'));
+document.getElementById('addCircleBtn').addEventListener('click', () => addShape('circle'));
+document.getElementById('addLineBtn').addEventListener('click', () => addShape('line'));
+
+function addShape(shape) {
+  elements.push({
+    id: uid(), type: 'shape', shape,
+    x: 380, y: 230, width: shape === 'line' ? 200 : 160, height: shape === 'line' ? 4 : 120,
+    fill: '#2563eb', stroke: '#ffffff', strokeWidth: shape === 'line' ? 4 : 2,
+  });
+  renderCanvas();
+}
+
+document.getElementById('addImageBtn').addEventListener('click', () => document.getElementById('imageInput').click());
+document.getElementById('imageInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('files', file);
+  let res = await fetch(`${BASE_PATH}/api/announcements/upload`, { method: 'POST', body: fd });
+  if (res.status === 401 && window.occRefreshSession) {
+    const refreshed = await window.occRefreshSession();
+    if (refreshed) res = await fetch(`${BASE_PATH}/api/announcements/upload`, { method: 'POST', body: fd });
+  }
+  const data = await res.json();
+  if (data.status === 'ok' && data.uploaded.length) {
+    elements.push({
+      id: uid(), type: 'image', x: 300, y: 150, width: 300, height: 200,
+      src: `${BASE_PATH}/static/uploads/_announcements/${data.uploaded[0]}`,
+    });
+    renderCanvas();
+  }
+  e.target.value = '';
+});
+
+// ---------- Properties panel ----------
+function selectedElement() { return elements.find(e => e.id === selectedId); }
+
+function updatePropsPanel() {
+  const el = selectedElement();
+  const propsWrap = document.getElementById('elementProps');
+  const noSel = document.getElementById('noSelectionNote');
+  const textProps = document.getElementById('textProps');
+  const shapeProps = document.getElementById('shapeProps');
+
+  if (!el) {
+    propsWrap.style.display = 'none';
+    noSel.style.display = 'block';
+    return;
+  }
+  propsWrap.style.display = 'block';
+  noSel.style.display = 'none';
+
+  document.getElementById('propX').value = el.x;
+  document.getElementById('propY').value = el.y;
+  document.getElementById('propW').value = el.width;
+  document.getElementById('propH').value = el.height;
+
+  textProps.style.display = el.type === 'text' ? 'block' : 'none';
+  shapeProps.style.display = el.type === 'shape' ? 'block' : 'none';
+
+  if (el.type === 'text') {
+    document.getElementById('propText').value = el.text;
+    document.getElementById('propFont').value = el.fontFamily;
+    document.getElementById('propFontSize').value = el.fontSize;
+    document.getElementById('propFontWeight').value = el.fontWeight;
+    document.getElementById('propColor').value = el.color;
+    document.querySelectorAll('.align-btns button').forEach(b => b.classList.toggle('active', b.dataset.align === (el.align || 'left')));
+  }
+  if (el.type === 'shape') {
+    document.getElementById('propFill').value = el.fill;
+    document.getElementById('propStroke').value = el.stroke;
+    document.getElementById('propStrokeWidth').value = el.strokeWidth;
+  }
+}
+
+function bindProp(id, applyFn) {
+  document.getElementById(id).addEventListener('input', (e) => {
+    const el = selectedElement();
+    if (!el) return;
+    applyFn(el, e.target.value);
+    renderCanvas();
+    selectElement(el.id);
+  });
+}
+bindProp('propText', (el, v) => el.text = v);
+bindProp('propFont', (el, v) => el.fontFamily = v);
+bindProp('propFontSize', (el, v) => el.fontSize = parseInt(v) || 16);
+bindProp('propFontWeight', (el, v) => el.fontWeight = v);
+bindProp('propColor', (el, v) => el.color = v);
+bindProp('propFill', (el, v) => el.fill = v);
+bindProp('propStroke', (el, v) => el.stroke = v);
+bindProp('propStrokeWidth', (el, v) => el.strokeWidth = parseInt(v) || 0);
+bindProp('propX', (el, v) => el.x = parseInt(v) || 0);
+bindProp('propY', (el, v) => el.y = parseInt(v) || 0);
+bindProp('propW', (el, v) => el.width = Math.max(20, parseInt(v) || 20));
+bindProp('propH', (el, v) => el.height = Math.max(20, parseInt(v) || 20));
+
+document.querySelectorAll('.align-btns button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const el = selectedElement();
+    if (!el) return;
+    el.align = btn.dataset.align;
+    renderCanvas();
+    selectElement(el.id);
+  });
+});
+
+document.getElementById('bgColor').addEventListener('input', (e) => {
+  canvas.style.background = e.target.value;
+});
+
+// ---------- Save ----------
+document.getElementById('saveBtn').addEventListener('click', async () => {
+  if (!current) return;
+  const status = document.getElementById('saveStatus');
+  status.textContent = 'Saving…';
+
+  const payload = {
+    title: document.getElementById('annTitle').value || 'Untitled announcement',
+    time_label: document.getElementById('annTime').value,
+    background_color: document.getElementById('bgColor').value,
+    is_active: document.getElementById('isActive').checked,
+    elements,
+  };
+
+  let data;
+  if (current.id) {
+    data = await api(`/api/announcements/${current.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+  } else {
+    data = await api('/api/announcements', { method: 'POST', body: JSON.stringify(payload) });
+  }
+  if (!data) return;
+  if (data.status === 'ok') {
+    current = data.announcement;
+    status.textContent = 'Saved ✓';
+    setTimeout(() => status.textContent = '', 1800);
+    await loadList();
+  } else {
+    status.textContent = data.message || 'Save failed';
+  }
+});
+
+loadList();
+</script>
+</body>
+</html>

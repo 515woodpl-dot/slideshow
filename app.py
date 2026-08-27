@@ -10,6 +10,7 @@ from flask import Flask, Blueprint, render_template, request, jsonify, send_from
 from werkzeug.utils import secure_filename
 
 from auth import auth_bp, login_required
+from announcements import ann_bp
 from supabase_client import SUPABASE_URL, SUPABASE_ANON_KEY
 
 # Mounted under this path (e.g. behind a Tailscale Funnel reverse proxy that
@@ -36,6 +37,11 @@ BASE_DIR = Path(__file__).parent
 DEFAULT_UPLOAD_DIR = Path("/media/blueroom/00A5-A059/occnjbr-media")
 UPLOAD_FOLDER = Path(os.environ.get("OCCNJBR_MEDIA_DIR", str(DEFAULT_UPLOAD_DIR)))
 UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
+# Announcement images live in their own subfolder, deliberately OUTSIDE what
+# sync_playlist() scans, so dropping a logo into an announcement never makes
+# it appear as a standalone slide in the main kiosk rotation.
+ANNOUNCEMENT_MEDIA_FOLDER = UPLOAD_FOLDER / "_announcements"
+ANNOUNCEMENT_MEDIA_FOLDER.mkdir(parents=True, exist_ok=True)
 PLAYLIST_FILE = BASE_DIR / "playlist.json"
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".png", ".jpg", ".jpeg"}
 
@@ -155,6 +161,17 @@ def admin():
         base_path=BASE_PATH,
         scheduled_times=SCHEDULED_TIMES,
         scheduled_day=SCHEDULED_DAY,
+        supabase_url=SUPABASE_URL,
+        supabase_anon_key=SUPABASE_ANON_KEY,
+    )
+
+
+@bp.route("/admin/announcements")
+@login_required
+def admin_announcements():
+    return render_template(
+        "announcements_editor.html",
+        base_path=BASE_PATH,
         supabase_url=SUPABASE_URL,
         supabase_anon_key=SUPABASE_ANON_KEY,
     )
@@ -349,6 +366,46 @@ def delete_bulk():
     return jsonify({"status": "ok", "deleted": deleted})
 
 
+@bp.route("/api/announcements/upload", methods=["POST"])
+@login_required
+def upload_announcement_image():
+    """
+    Separate from /api/upload on purpose: files here go into
+    ANNOUNCEMENT_MEDIA_FOLDER, which sync_playlist() never scans, so they
+    can't accidentally show up as standalone slides in the main rotation.
+    """
+    files = request.files.getlist("files")
+    uploaded = []
+    image_exts = {".png", ".jpg", ".jpeg"}
+    for f in files:
+        if not f or not f.filename:
+            continue
+        ext = Path(f.filename).suffix.lower()
+        if ext not in image_exts:
+            continue
+        if uploaded_file_size(f) > MAX_UPLOAD_BYTES:
+            max_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+            return jsonify({
+                "status": "error",
+                "message": f"{f.filename} is too large. Max {max_mb} MB per file."
+            }), 413
+        safe_name = secure_filename(f.filename) or f"upload{ext}"
+        stem, suffix = Path(safe_name).stem, Path(safe_name).suffix.lower()
+        candidate = f"{stem}{suffix}"
+        counter = 2
+        while (ANNOUNCEMENT_MEDIA_FOLDER / candidate).exists():
+            candidate = f"{stem}-{counter}{suffix}"
+            counter += 1
+        f.save(ANNOUNCEMENT_MEDIA_FOLDER / candidate)
+        uploaded.append(candidate)
+    return jsonify({"status": "ok", "uploaded": uploaded})
+
+
+@bp.route("/static/uploads/_announcements/<filename>")
+def serve_announcement_upload(filename):
+    return send_from_directory(ANNOUNCEMENT_MEDIA_FOLDER, filename)
+
+
 @bp.route("/api/status")
 def status():
     # Lightweight health check — just count what's in the playlist file,
@@ -379,6 +436,7 @@ def file_too_large(e):
 
 
 app.register_blueprint(bp, url_prefix=BASE_PATH)
+app.register_blueprint(ann_bp, url_prefix=BASE_PATH)
 app.register_blueprint(auth_bp, url_prefix=BASE_PATH)
 
 
