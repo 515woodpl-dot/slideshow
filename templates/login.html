@@ -6,7 +6,11 @@
 <title>Sign in — OCCNJBR CMS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- Self-hosted rather than loaded from a CDN: this page is reached over a
+     public Tailscale Funnel from whatever network the admin happens to be
+     on, and a blocked/slow third-party script must never leave the form
+     silently non-functional (see below). -->
+<script src="{{ base_path }}/static/js/supabase-js.min.js"></script>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -31,12 +35,25 @@
     font-family: inherit; outline: none;
   }
   input:focus { border-color: #1a1916; }
-  button {
+  .pw-field { position: relative; }
+  .pw-field input { padding-right: 40px; }
+  .pw-toggle {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 32px; height: 32px; border: none; background: none;
+    display: grid; place-items: center; cursor: pointer;
+    color: #6b6a67; border-radius: 8px;
+  }
+  .pw-toggle:hover { background: #f2f1ef; color: #1a1916; }
+  .pw-toggle svg { width: 18px; height: 18px; }
+  .pw-toggle .eye-off { display: none; }
+  .pw-toggle.showing .eye { display: none; }
+  .pw-toggle.showing .eye-off { display: block; }
+  button[type="submit"] {
     width: 100%; margin-top: 22px; padding: 11px;
     background: #1a1916; color: #fff; border: none; border-radius: 10px;
     font-family: inherit; font-size: 0.88rem; font-weight: 500; cursor: pointer;
   }
-  button:disabled { opacity: 0.5; cursor: default; }
+  button[type="submit"]:disabled { opacity: 0.5; cursor: default; }
   .error {
     margin-top: 14px; font-size: 0.8rem; color: #dc2626;
     background: rgba(220,38,38,0.08); padding: 10px 12px; border-radius: 10px;
@@ -60,11 +77,17 @@
   </div>
   {% endif %}
 
-  <form id="loginForm">
+  <form id="loginForm" novalidate>
     <label for="email">Email</label>
     <input id="email" type="email" autocomplete="username" required>
     <label for="password">Password</label>
-    <input id="password" type="password" autocomplete="current-password" required>
+    <div class="pw-field">
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="button" class="pw-toggle" id="pwToggle" aria-label="Show password" aria-pressed="false">
+        <svg class="eye" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 10S4.5 4 10 4s8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6Z"/><circle cx="10" cy="10" r="2.5"/></svg>
+        <svg class="eye-off" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 10S4.5 4 10 4s8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6Z"/><circle cx="10" cy="10" r="2.5"/><path d="M2.5 2.5l15 15"/></svg>
+      </button>
+    </div>
     <button id="submitBtn" type="submit">Sign in</button>
     <div class="error" id="errorBox"></div>
   </form>
@@ -76,28 +99,59 @@
   const BASE_PATH = {{ base_path | tojson }};
   const NEXT_PATH = {{ next_path | tojson }};
 
-  const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
   const form = document.getElementById('loginForm');
+  const emailInput = document.getElementById('email');
+  const passwordInput = document.getElementById('password');
   const errorBox = document.getElementById('errorBox');
   const submitBtn = document.getElementById('submitBtn');
+  const pwToggle = document.getElementById('pwToggle');
+
+  // Password show/hide — purely cosmetic, no auth logic depends on it.
+  pwToggle.addEventListener('click', () => {
+    const showing = passwordInput.type === 'text';
+    passwordInput.type = showing ? 'password' : 'text';
+    pwToggle.classList.toggle('showing', !showing);
+    pwToggle.setAttribute('aria-pressed', String(!showing));
+    pwToggle.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+  });
 
   function showError(msg) {
     errorBox.textContent = msg;
     errorBox.style.display = 'block';
   }
 
+  function setBusy(busy, label) {
+    submitBtn.disabled = busy;
+    submitBtn.textContent = label;
+  }
+
+  // The submit handler is attached unconditionally, before anything that
+  // could throw (e.g. supabase-js failing to load). Previously the
+  // supabase client was constructed at the top of this script, outside any
+  // try/catch — if that one line threw, this whole <script> aborted and
+  // the listener below was never registered. The form then fell back to
+  // its default GET submission: the page silently reloaded with the
+  // password in the URL/query string and no error shown at all, which
+  // looked exactly like "nothing happens" with no way to tell success
+  // from a wrong password. Guarding here means a submit always gets a
+  // response, whatever went wrong.
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errorBox.style.display = 'none';
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Signing in…';
 
-    const email = document.getElementById('email').value.trim();
-    const password = document.getElementById('password').value;
+    if (typeof window.supabase === 'undefined' || !window.supabase.createClient) {
+      showError('Could not load the sign-in service. Check your connection and reload the page.');
+      return;
+    }
+
+    setBusy(true, 'Signing in…');
+
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
 
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      const { data, error } = await client.auth.signInWithPassword({ email, password });
       if (error) throw error;
 
       // Hand the access token to the Flask backend so it can set a secure
@@ -114,9 +168,8 @@
 
       window.location.href = NEXT_PATH;
     } catch (err) {
-      showError(err.message || 'Sign in failed. Check your email and password.');
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Sign in';
+      showError(err && err.message ? err.message : 'Sign in failed. Check your email and password.');
+      setBusy(false, 'Sign in');
     }
   });
 </script>

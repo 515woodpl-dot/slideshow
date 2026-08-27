@@ -14,6 +14,10 @@
   if (!cfg || !cfg.supabaseUrl || cfg.supabaseUrl.indexOf('YOUR-PROJECT-REF') !== -1) {
     return; // Supabase not configured yet — nothing to keep in sync.
   }
+  if (typeof window.supabase === 'undefined' || !window.supabase.createClient) {
+    console.warn('supabase-js failed to load — background session refresh is disabled for this page load.');
+    return;
+  }
 
   const supabase = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   window.__occSupabase = supabase; // exposed so page scripts can force a refresh on 401
