@@ -45,6 +45,52 @@ ANNOUNCEMENT_MEDIA_FOLDER.mkdir(parents=True, exist_ok=True)
 PLAYLIST_FILE = BASE_DIR / "playlist.json"
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".png", ".jpg", ".jpeg"}
 
+# Grid thumbnails: small, lossy JPEGs so the admin asset grid loads fast even
+# when the media lives on the USB stick. The click-to-expand preview and the
+# live display still load the full-resolution original.
+THUMB_FOLDER = UPLOAD_FOLDER / "_thumbs"
+THUMB_FOLDER.mkdir(parents=True, exist_ok=True)
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
+THUMB_MAX_PX = 480
+THUMB_QUALITY = 62
+
+try:
+    from PIL import Image, ImageOps
+    HAVE_PIL = True
+except ImportError:  # no Pillow -> thumbnails silently fall back to originals
+    HAVE_PIL = False
+
+
+def ensure_thumb(filename):
+    """Return the thumbnail filename for an uploaded image, (re)generating it
+    if missing or stale. Returns None when a thumb can't be produced — a
+    non-image, no Pillow, or an unreadable file — and callers then fall back
+    to serving the full-size original."""
+    ext = Path(filename).suffix.lower()
+    if ext not in IMAGE_EXTENSIONS:
+        return None
+    src = UPLOAD_FOLDER / filename
+    if not src.is_file():
+        return None
+    thumb_name = filename + ".jpg"
+    dst = THUMB_FOLDER / thumb_name
+    try:
+        if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
+            return thumb_name
+    except OSError:
+        pass
+    if not HAVE_PIL:
+        return None
+    try:
+        with Image.open(src) as im:
+            im = ImageOps.exif_transpose(im)          # honour camera rotation
+            im = im.convert("RGB")                    # drop alpha/palette for JPEG
+            im.thumbnail((THUMB_MAX_PX, THUMB_MAX_PX))
+            im.save(dst, "JPEG", quality=THUMB_QUALITY, optimize=True)
+        return thumb_name
+    except Exception:
+        return None
+
 # Fixed Sunday broadcast schedule — highest priority, overrides whatever is playing.
 SCHEDULED_DAY = "sunday"
 SCHEDULED_TIMES = ["08:28", "09:58", "11:28"]
@@ -164,9 +210,11 @@ def admin():
     playlist = sync_playlist()
     images = [p for p in playlist if p["type"] == "image"]
     videos = [p for p in playlist if p["type"] == "video"]
+    thumbs = {p["filename"]: ensure_thumb(p["filename"]) for p in images}
     return render_template(
         "admin.html",
         playlist=playlist,
+        thumbs=thumbs,
         image_count=len(images),
         video_count=len(videos),
         base_path=BASE_PATH,
@@ -346,6 +394,7 @@ def upload():
             }), 413
         safe_name = unique_upload_name(f.filename)
         f.save(UPLOAD_FOLDER / safe_name)
+        ensure_thumb(safe_name)
         uploaded.append(safe_name)
     sync_playlist()
     return jsonify({"status": "ok", "uploaded": uploaded})
@@ -367,6 +416,9 @@ def delete_asset(asset_id):
         return jsonify({"status": "invalid_path"}), 400
     if filepath.exists():
         filepath.unlink()
+    thumb = THUMB_FOLDER / (fname + ".jpg")
+    if thumb.exists():
+        thumb.unlink()
     playlist = [p for p in playlist if p["id"] != asset_id]
     save_playlist(playlist)
     return jsonify({"status": "ok"})
@@ -394,6 +446,9 @@ def delete_bulk():
             continue
         if filepath.exists():
             filepath.unlink()
+        thumb = THUMB_FOLDER / (fname + ".jpg")
+        if thumb.exists():
+            thumb.unlink()
         deleted.append(entry["id"])
 
     deleted_set = set(deleted)
@@ -440,6 +495,11 @@ def upload_announcement_image():
 @bp.route("/static/uploads/_announcements/<filename>")
 def serve_announcement_upload(filename):
     return send_from_directory(ANNOUNCEMENT_MEDIA_FOLDER, filename)
+
+
+@bp.route("/static/uploads/_thumbs/<filename>")
+def serve_thumb(filename):
+    return send_from_directory(THUMB_FOLDER, filename)
 
 
 @bp.route("/api/status")

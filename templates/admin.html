@@ -601,7 +601,11 @@
         </label>
         <div class="thumb">
           {% if a.type == 'image' %}
-          <img src="{{ base_path }}/static/uploads/{{ a.filename }}" alt="{{ a.filename }}" loading="lazy">
+          {% set _thumb = (thumbs or {}).get(a.filename) %}
+          <img src="{{ base_path }}/static/uploads/{{ ('_thumbs/' ~ _thumb) if _thumb else a.filename }}"
+               data-full="{{ base_path }}/static/uploads/{{ a.filename }}"
+               alt="{{ a.filename }}" loading="lazy" decoding="async"
+               onerror="this.onerror=null;this.src=this.dataset.full;">
           {% else %}
           <video src="{{ base_path }}/static/uploads/{{ a.filename }}#t=0.5" muted preload="metadata" playsinline></video>
           {% endif %}
@@ -723,7 +727,9 @@ grid.addEventListener('click', e => {
   const media = thumb.querySelector('video, img');
   if (!media) return;
 
-  openPreview(card.dataset.type, filename, media.getAttribute('src').split('#')[0]);
+  // Grid images load a small thumbnail; the preview always shows the full original.
+  const fullSrc = media.dataset.full || media.getAttribute('src').split('#')[0];
+  openPreview(card.dataset.type, filename, fullSrc);
 });
 
 function openPreview(type, filename, src) {

@@ -59,10 +59,18 @@
   .save-btn:hover { opacity: 0.88; }
   .save-status { font-size: 0.72rem; color: var(--text-tertiary); margin-left: 8px; }
 
+  /* The stage is the responsive box; the canvas inside it is always a fixed
+     960x540 and is CSS-scaled by fitCanvas() to fill the stage. Element
+     coordinates therefore stay in one reference space at every screen size. */
+  .canvas-stage {
+    width: 100%; max-width: 960px; position: relative;
+    border-radius: 10px; overflow: hidden;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.18);
+  }
   .canvas-wrap {
-    width: 960px; max-width: 100%; aspect-ratio: 16 / 9;
+    width: 960px; height: 540px;
+    transform-origin: top left;
     background: #000; position: relative; overflow: hidden;
-    border-radius: 10px; box-shadow: 0 8px 40px rgba(0,0,0,0.18);
     background-size: cover; background-position: center;
   }
   .el {
@@ -165,7 +173,6 @@
     .props-panel { border-bottom: none; }
     .canvas-panel { padding: 14px; }
     .canvas-toolbar { width: 100%; }
-    .canvas-wrap { width: 100%; }
     .layers-panel h3 { padding-top: 12px; }
 
     .touch-note {
@@ -211,7 +218,9 @@
       <span class="save-status" id="saveStatus"></span>
       <button class="save-btn" id="saveBtn">Save</button>
     </div>
-    <div class="canvas-wrap" id="canvas"></div>
+    <div class="canvas-stage" id="canvasStage">
+      <div class="canvas-wrap" id="canvas"></div>
+    </div>
   </div>
 
   <!-- LAYERS: elements in the current announcement, topmost first -->
@@ -353,9 +362,37 @@ let allAnnouncements = [];
 let dirty = false;       // true once the loaded announcement has unsaved edits
 
 const canvas = document.getElementById('canvas');
+const canvasStage = document.getElementById('canvasStage');
 const annList = document.getElementById('annList');
 
 function uid() { return 'el_' + Math.random().toString(36).slice(2, 10); }
+
+// Scale the fixed 960x540 canvas to whatever width the stage currently has,
+// so element coordinates mean the same thing on a phone and on a desktop.
+function fitCanvas() {
+  const s = canvasStage.clientWidth / CANVAS_W;
+  canvas.style.transform = `scale(${s})`;
+  canvasStage.style.height = (CANVAS_H * s) + 'px';
+}
+window.addEventListener('resize', fitCanvas);
+
+// Coordinates that centre a w x h box in the canvas — new elements land in
+// the middle of the frame, not tucked into a corner.
+function centeredXY(w, h) {
+  return { x: Math.round((CANVAS_W - w) / 2), y: Math.round((CANVAS_H - h) / 2) };
+}
+
+// A stray edit (first text box, first Save) shouldn't silently vanish just
+// because "+ New Announcement" was never clicked — spin up a blank one.
+function ensureCurrent() {
+  if (current) return;
+  current = blankAnnouncement();
+  document.getElementById('annTitle').value = '';
+  document.getElementById('annTime').value = '';
+  document.getElementById('bgColor').value = '#000000';
+  document.getElementById('isActive').checked = false;
+  renderList();
+}
 
 function markDirty() { dirty = true; }
 
@@ -825,8 +862,9 @@ function startResize(e, el, node) {
 
 // ---------- Adding elements ----------
 document.getElementById('addTextBtn').addEventListener('click', () => {
+  ensureCurrent();
   const newEl = {
-    id: uid(), type: 'text', x: 340, y: 220, width: 280, height: 60,
+    id: uid(), type: 'text', ...centeredXY(280, 60), width: 280, height: 60,
     text: '', fontFamily: DEFAULT_FONT, fontSize: 32,
     fontWeight: '600', color: '#ffffff', align: 'left',
   };
@@ -843,9 +881,12 @@ document.getElementById('addCircleBtn').addEventListener('click', () => addShape
 document.getElementById('addLineBtn').addEventListener('click', () => addShape('line'));
 
 function addShape(shape) {
+  ensureCurrent();
+  const w = shape === 'line' ? 200 : 160;
+  const h = shape === 'line' ? 4 : 120;
   elements.push({
     id: uid(), type: 'shape', shape,
-    x: 380, y: 230, width: shape === 'line' ? 200 : 160, height: shape === 'line' ? 4 : 120,
+    ...centeredXY(w, h), width: w, height: h,
     fill: '#2563eb', stroke: '#ffffff', strokeWidth: shape === 'line' ? 4 : 2,
   });
   markDirty();
@@ -865,8 +906,9 @@ document.getElementById('imageInput').addEventListener('change', async (e) => {
   }
   const data = await res.json();
   if (data.status === 'ok' && data.uploaded.length) {
+    ensureCurrent();
     elements.push({
-      id: uid(), type: 'image', x: 300, y: 150, width: 300, height: 200,
+      id: uid(), type: 'image', ...centeredXY(300, 200), width: 300, height: 200,
       src: `${BASE_PATH}/static/uploads/_announcements/${data.uploaded[0]}`,
     });
     markDirty();
@@ -976,7 +1018,7 @@ document.getElementById('bgColor').addEventListener('input', (e) => {
 
 // ---------- Save ----------
 async function saveCurrent() {
-  if (!current) return false;
+  ensureCurrent();
   const status = document.getElementById('saveStatus');
   status.textContent = 'Saving…';
 
@@ -1014,6 +1056,8 @@ document.getElementById('saveBtn').addEventListener('click', saveCurrent);
 // one field you're most likely to flip and walk away from.
 document.getElementById('isActive').addEventListener('change', saveCurrent);
 
+fitCanvas();
+window.addEventListener('load', fitCanvas);
 loadList();
 </script>
 </body>
