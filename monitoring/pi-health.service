@@ -1,0 +1,7 @@
+[Unit]
+Description=Sample Pi board health (temp/voltage/throttled/mem) to the journal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pi-health.sh
+Nice=10
