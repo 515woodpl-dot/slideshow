@@ -136,6 +136,33 @@
   .layer-btns button { flex: 1; padding: 6px; border: 1px solid var(--border-strong); background: var(--white); border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
   .layer-btns button:hover { background: var(--surface-2); }
   .hint { font-size: 0.68rem; color: var(--text-tertiary); margin-top: 4px; line-height: 1.4; }
+
+  .touch-note { display: none; }
+
+  /* ── Phones & small tablets: stack the four panels and let the page scroll ── */
+  @media (max-width: 900px) {
+    body { height: auto; overflow: auto; }
+    .layout {
+      display: flex; flex-direction: column; height: auto;
+    }
+    .list-panel, .layers-panel, .props-panel {
+      border-right: none; border-left: none;
+      border-bottom: 1px solid var(--border);
+      width: 100%; max-height: none;
+    }
+    .props-panel { border-bottom: none; }
+    .canvas-panel { padding: 14px; }
+    .canvas-toolbar { width: 100%; }
+    .canvas-wrap { width: 100%; }
+    .layers-panel h3 { padding-top: 12px; }
+
+    .touch-note {
+      display: block; width: 960px; max-width: 100%;
+      font-size: 0.78rem; color: var(--text-secondary); line-height: 1.5;
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 12px;
+    }
+  }
 </style>
 </head>
 <body>
@@ -156,6 +183,11 @@
 
   <!-- CENTER: canvas -->
   <div class="canvas-panel">
+    <p class="touch-note">
+      Precise layout editing works best on a computer with a mouse. On a phone you can
+      still review announcements, edit text and the properties panel, and toggle
+      “Show on display”.
+    </p>
     <div class="canvas-toolbar">
       <button class="tool-btn" id="addTextBtn">+ Text</button>
       <button class="tool-btn" id="addRectBtn">▭ Rectangle</button>

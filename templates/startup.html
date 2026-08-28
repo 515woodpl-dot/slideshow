@@ -25,7 +25,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 90px;
+    gap: clamp(40px, 10vw, 90px);
+    padding: 24px;
     animation: rise 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
   @keyframes rise {
@@ -37,7 +38,7 @@
 
   .brand {
     font-family: 'Dancing Script', cursive;
-    font-size: 8rem;
+    font-size: clamp(3.25rem, 13vw, 8rem);
     font-weight: 700;
     letter-spacing: -0.01em;
     color: #0197cc;
@@ -47,7 +48,7 @@
 
   .tagline {
     font-family: 'DM Sans', sans-serif;
-    font-size: 1.5rem;
+    font-size: clamp(0.95rem, 3.4vw, 1.5rem);
     font-weight: 400;
     color: rgba(0,0,0,0.7);
     letter-spacing: 0.08em;

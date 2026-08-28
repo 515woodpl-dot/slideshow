@@ -351,6 +351,71 @@
 
   ::-webkit-scrollbar { width: 5px; }
   ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+
+  /* ── Phones & small tablets ── */
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; }
+
+    /* Sidebar collapses into a horizontal, scrollable top bar */
+    .sidebar {
+      position: static; height: auto; width: 100%;
+      flex-direction: row; align-items: center; flex-wrap: nowrap;
+      gap: 4px; padding: 10px 12px; overflow-x: auto;
+      border-right: none; border-bottom: 1px solid var(--border);
+      -webkit-overflow-scrolling: touch;
+    }
+    .sidebar .logo { margin-bottom: 0; margin-right: 6px; flex-shrink: 0; }
+    .logo-sub, .nav-label { display: none; }
+    .sidebar .nav-item { margin-bottom: 0; white-space: nowrap; flex-shrink: 0; }
+    .sidebar-footer {
+      margin: 0 0 0 auto; padding-top: 0; border-top: none;
+      display: flex; align-items: center; flex-shrink: 0;
+    }
+    .sidebar-footer .nav-item { margin-bottom: 0; }
+    .status-pill { display: none; }
+
+    .main { padding: 24px 16px 64px; }
+    .page-header { margin-bottom: 24px; }
+    .page-header h1 { font-size: 1.35rem; }
+
+    .stats { grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 24px; }
+    .stat { padding: 16px 18px; }
+
+    .sched-banner {
+      flex-direction: column; align-items: flex-start;
+      gap: 10px; padding: 16px; margin-bottom: 24px;
+    }
+
+    .section { margin-bottom: 28px; }
+    .upload-zone { padding: 28px 18px; }
+
+    .bulk-bar { padding: 12px; }
+    .bulk-group { width: 100%; }
+
+    .grid { grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    .card { cursor: default; }
+    .card-actions { flex-wrap: wrap; gap: 6px; }
+    .card-actions > div:last-child {
+      margin-left: 0 !important; width: 100%; justify-content: space-between;
+    }
+
+    #toasts { left: 12px; right: 12px; bottom: 12px; align-items: stretch; }
+    .toast { text-align: center; }
+
+    /* Full-bleed media preview */
+    .preview { padding: 0; }
+    .preview-panel {
+      width: 100vw; max-width: 100vw; height: 100%;
+      border-radius: 0; display: flex; flex-direction: column;
+    }
+    .preview video, .preview img { max-height: calc(100vh - 52px); }
+  }
+
+  @media (max-width: 400px) {
+    .stats { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
@@ -561,6 +626,11 @@ const grid = document.getElementById('grid');
 let sorting = false;
 const sortableInstance = Sortable.create(grid, {
   animation: 200,
+  // On touch devices, require a short press before a card starts dragging so
+  // a normal vertical scroll over the grid doesn't grab a tile by accident.
+  delay: 200,
+  delayOnTouchOnly: true,
+  touchStartThreshold: 6,
   ghostClass: 'sortable-ghost',
   chosenClass: 'sortable-chosen',
   filter: '.btn-del, .dur-input, .card-select, .select-box',
