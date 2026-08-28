@@ -68,6 +68,7 @@
   .el {
     position: absolute; cursor: move; user-select: none;
     border: 1.5px solid transparent;
+    touch-action: none;   /* keep touch-drags from scrolling the page mid-move */
   }
   .el.selected { border-color: var(--blue); }
   .el .handle {
@@ -81,6 +82,11 @@
     font-size: 12px; cursor: pointer; line-height: 1;
   }
   .el.selected .del { display: flex; }
+  /* Fatten the drag/resize/delete targets for fingers */
+  @media (pointer: coarse) {
+    .el .handle { width: 24px; height: 24px; right: -13px; bottom: -13px; }
+    .el .del { width: 30px; height: 30px; top: -16px; right: -16px; font-size: 16px; }
+  }
   /* Text content lives in its own child (.text-inner), never a sibling of
      .del/.handle — contentEditable only ever applies to this inner node, so
      the delete button can never end up inside the editable text itself. */
@@ -136,6 +142,12 @@
   .layer-btns button { flex: 1; padding: 6px; border: 1px solid var(--border-strong); background: var(--white); border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
   .layer-btns button:hover { background: var(--surface-2); }
   .hint { font-size: 0.68rem; color: var(--text-tertiary); margin-top: 4px; line-height: 1.4; }
+  .hint-btn {
+    margin-top: 6px; padding: 6px 10px; border: 1px solid var(--border-strong);
+    background: var(--white); border-radius: var(--radius-sm);
+    font-family: inherit; font-size: 0.72rem; cursor: pointer; color: var(--text-primary);
+  }
+  .hint-btn:hover { background: var(--surface-2); }
 
   .touch-note { display: none; }
 
@@ -184,9 +196,9 @@
   <!-- CENTER: canvas -->
   <div class="canvas-panel">
     <p class="touch-note">
-      Precise layout editing works best on a computer with a mouse. On a phone you can
-      still review announcements, edit text and the properties panel, and toggle
-      “Show on display”.
+      You can drag, resize, and edit elements by touch, but a mouse is comfier for
+      fine positioning. Tip: select an element and use the Position / Width / Height
+      fields for exact values, and the arrow buttons to reorder layers.
     </p>
     <div class="canvas-toolbar">
       <button class="tool-btn" id="addTextBtn">+ Text</button>
@@ -234,6 +246,7 @@
         <div class="field">
           <label>Text</label>
           <textarea id="propText"></textarea>
+          <button type="button" id="editTextBtn" class="hint-btn">✎ Edit directly on canvas</button>
         </div>
         <div class="field">
           <label>Font</label>
@@ -596,6 +609,7 @@ function buildElNode(el) {
       textInner.contentEditable = false;
       el.text = textInner.textContent;
       markDirty();
+      updatePropsPanel();   // keep the Text field in sync after inline edits
     });
   }
 
@@ -749,6 +763,7 @@ function startDrag(e, el, node, textInner) {
   const origX = el.x, origY = el.y;
   const scale = canvas.getBoundingClientRect().width / CANVAS_W;
   let moved = false;
+  try { node.setPointerCapture(e.pointerId); } catch (_) {}
 
   function onMove(ev) {
     const nx = Math.round(origX + (ev.clientX - startX) / scale);
@@ -762,11 +777,13 @@ function startDrag(e, el, node, textInner) {
   function onUp() {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onUp);
     if (moved) markDirty();
     updatePropsPanel();
   }
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onUp);
 }
 
 function startResize(e, el, node) {
@@ -775,6 +792,8 @@ function startResize(e, el, node) {
   const aspect = origW / origH;
   const scale = canvas.getBoundingClientRect().width / CANVAS_W;
   let moved = false;
+  const capTarget = e.currentTarget || node;
+  try { capTarget.setPointerCapture(e.pointerId); } catch (_) {}
 
   function onMove(ev) {
     let newW = Math.max(20, Math.round(origW + (ev.clientX - startX) / scale));
@@ -795,11 +814,13 @@ function startResize(e, el, node) {
   function onUp() {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onUp);
     if (moved) markDirty();
     updatePropsPanel();
   }
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onUp);
 }
 
 // ---------- Adding elements ----------
@@ -917,6 +938,23 @@ bindProp('propX', (el, v) => el.x = parseInt(v) || 0);
 bindProp('propY', (el, v) => el.y = parseInt(v) || 0);
 bindProp('propW', (el, v) => el.width = Math.max(20, parseInt(v) || 20));
 bindProp('propH', (el, v) => el.height = Math.max(20, parseInt(v) || 20));
+
+// Jump straight into inline editing on the canvas (the touch-friendly
+// equivalent of double-tapping the element, which mobile hijacks for zoom).
+document.getElementById('editTextBtn').addEventListener('click', () => {
+  const el = selectedElement();
+  if (!el || el.type !== 'text') return;
+  const inner = canvas.querySelector('.el.selected .text-inner');
+  if (!inner) return;
+  inner.contentEditable = true;
+  inner.focus();
+  const r = document.createRange();
+  r.selectNodeContents(inner);
+  r.collapse(false);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+});
 
 document.querySelectorAll('.align-btns button[data-align]').forEach(btn => {
   btn.addEventListener('click', () => {

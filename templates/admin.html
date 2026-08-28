@@ -352,29 +352,43 @@
   ::-webkit-scrollbar { width: 5px; }
   ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
 
+  /* ── Hamburger menu (mobile only) ── */
+  .menu-btn {
+    display: none;
+    position: fixed; top: 12px; left: 12px; z-index: 60;
+    width: 42px; height: 42px; align-items: center; justify-content: center;
+    background: var(--white); color: var(--text-primary);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-sm); cursor: pointer;
+  }
+  .menu-btn svg { width: 20px; height: 20px; }
+  .scrim {
+    display: none;
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(0,0,0,0.42);
+    opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+  }
+
   /* ── Phones & small tablets ── */
   @media (max-width: 760px) {
     body { grid-template-columns: 1fr; }
 
-    /* Sidebar collapses into a horizontal, scrollable top bar */
-    .sidebar {
-      position: static; height: auto; width: 100%;
-      flex-direction: row; align-items: center; flex-wrap: nowrap;
-      gap: 4px; padding: 10px 12px; overflow-x: auto;
-      border-right: none; border-bottom: 1px solid var(--border);
-      -webkit-overflow-scrolling: touch;
-    }
-    .sidebar .logo { margin-bottom: 0; margin-right: 6px; flex-shrink: 0; }
-    .logo-sub, .nav-label { display: none; }
-    .sidebar .nav-item { margin-bottom: 0; white-space: nowrap; flex-shrink: 0; }
-    .sidebar-footer {
-      margin: 0 0 0 auto; padding-top: 0; border-top: none;
-      display: flex; align-items: center; flex-shrink: 0;
-    }
-    .sidebar-footer .nav-item { margin-bottom: 0; }
-    .status-pill { display: none; }
+    .menu-btn { display: flex; }
+    .scrim { display: block; }
+    .scrim.open { opacity: 1; pointer-events: auto; }
 
-    .main { padding: 24px 16px 64px; }
+    /* Sidebar becomes an off-canvas drawer */
+    .sidebar {
+      position: fixed; top: 0; left: 0; z-index: 55;
+      height: 100vh; width: min(78vw, 280px);
+      padding: 24px 18px; overflow-y: auto;
+      border-right: 1px solid var(--border);
+      transform: translateX(-100%); transition: transform 0.25s ease;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .logo { margin-bottom: 28px; }
+
+    .main { padding: 68px 16px 64px; }
     .page-header { margin-bottom: 24px; }
     .page-header h1 { font-size: 1.35rem; }
 
@@ -420,7 +434,12 @@
 </head>
 <body>
 
-<aside class="sidebar">
+<button class="menu-btn" id="menuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+</button>
+<div class="scrim" id="scrim"></div>
+
+<aside class="sidebar" id="sidebar">
   <div class="logo">
     <div class="logo-mark">OCCNJBR</div>
     <div>
@@ -469,6 +488,22 @@
     if (window.__occSupabase) { await window.__occSupabase.auth.signOut(); }
     window.location.href = '{{ base_path }}/login';
   });
+
+  /* ── Hamburger drawer toggle ── */
+  (function () {
+    const btn = document.getElementById('menuBtn');
+    const sidebar = document.getElementById('sidebar');
+    const scrim = document.getElementById('scrim');
+    const setOpen = (open) => {
+      sidebar.classList.toggle('open', open);
+      scrim.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    btn.addEventListener('click', () => setOpen(!sidebar.classList.contains('open')));
+    scrim.addEventListener('click', () => setOpen(false));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+    sidebar.addEventListener('click', (e) => { if (e.target.closest('.nav-item')) setOpen(false); });
+  })();
 </script>
 
 <main class="main">
